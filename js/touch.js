@@ -19,6 +19,23 @@
     tap(x, y, t = 0) { return !this.used && t - this.t < TAP_TIME && Math.hypot(x - this.x0, y - this.y0) < TAP; }
   }
 
+  // Tilting: how far the phone leans to the right (degrees), however far back it is held. beta and
+  // gamma are the sensor's, angle is how the picture is turned on the phone (90 or 270 sideways).
+  function lean(beta, gamma, angle) {
+    const d = Math.PI / 180, b = beta * d, c = gamma * d, a = angle * d;
+    const ux = -Math.cos(b) * Math.sin(c), uy = Math.sin(b);              // which way is up, on the phone
+    const right = ux * Math.cos(a) - uy * Math.sin(a);                      // and how much of that is to the picture's right
+    return Math.asin(Math.max(-1, Math.min(1, -right))) / d;
+  }
+  // The steering a lean gives, in lanes a second: none for a few degrees, then more and more.
+  const LEVEL = 3, FULL = 22, SWIFT = 7;
+  function swerve(deg) {
+    const s = Math.max(0, Math.min(1, (Math.abs(deg) - LEVEL) / (FULL - LEVEL)));
+    return Math.sign(deg) * s ** 1.3 * SWIFT;
+  }
+  const kept = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const keep = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* (private mode) */ } };
+
   // What the messages say where they name a key.
   const WORDS = [["↑ TO RIDE OFF THE CARRIER", "TAP TO RIDE OFF THE CARRIER"], [": z / x TO KICK!", ": KICK IT OFF!"], [" (SPACE)", ""]];
   const words = (text) => WORDS.reduce((s, [a, b]) => s.replace(a, b), text);
@@ -52,6 +69,8 @@
       this.on = false;                       // a touch screen is in use
       this.drags = new Map();
       this.ended = 0;
+      this.tilt = false;                     // steering by tilting
+      this.tilted = null; this.level = 0;    // how far it leans now, and what counts as level
       if (window.matchMedia && matchMedia("(pointer: coarse)").matches) this.start();
       else window.addEventListener("touchstart", () => this.start(), { once: true, passive: true });   // (a laptop with a touch screen)
     }
@@ -70,6 +89,15 @@
         box.className = cls;
         for (const [name, key, label] of list) box.append(this.button(name, key, label));
         this.root.append(box);
+      }
+      if (typeof DeviceOrientationEvent !== "undefined") {
+        // (a click and not a touch: an iPhone only asks its owner for the sensor then)
+        const t = document.createElement("button");
+        t.type = "button"; t.tabIndex = -1; t.textContent = "TILT"; t.dataset.name = "tilt";
+        t.addEventListener("click", () => (this.tilt ? this.level_out() : this.lean_in()));
+        this.buttons.tilt = t;
+        this.root.querySelector(".menu").append(t);
+        if (kept("mlo.tilt") === "on") window.addEventListener("click", () => { if (!this.tilt) this.lean_in(true); }, { once: true });
       }
       this.play = this.root.querySelector(".play");
       this.turn = document.createElement("div");
@@ -113,6 +141,47 @@
       this.look();
     }
 
+    // Start steering by tilting (quiet: as it was left last time, so say nothing if it cannot).
+    async lean_in(quiet = false) {
+      const say = (text) => { if (!quiet) this.app.game.say(text, { seconds: 2.0 }); };
+      try {
+        const D = DeviceOrientationEvent;
+        if (D.requestPermission && (await D.requestPermission()) !== "granted") { say("TILT WAS NOT ALLOWED"); return; }
+      } catch (e) { say("TILT WAS NOT ALLOWED"); return; }
+      this.tilted = null;
+      this.sense = this.sense || ((e) => {
+        if (e.beta == null || e.gamma == null) return;
+        const angle = (screen.orientation && screen.orientation.angle) ?? window.orientation ?? 90;
+        const now = lean(e.beta, e.gamma, angle);
+        this.sensed = now;                        // (it only tells when that changes: steer evens it out)
+        if (this.tilted == null) { this.tilted = now; this.set_level(); }
+      });
+      window.addEventListener("deviceorientation", this.sense);
+      this.tilt = true;
+      keep("mlo.tilt", "on");
+      say("TILT TO STEER");
+      setTimeout(() => { if (this.tilt && this.tilted == null) { this.level_out(false); say("NO TILT SENSOR HERE"); } }, 1500);
+    }
+    level_out(told = true) {
+      this.tilt = false; this.tilted = null;
+      window.removeEventListener("deviceorientation", this.sense);
+      keep("mlo.tilt", "off");
+      if (told) this.app.game.say("DRAG TO STEER", { seconds: 1.5 });
+    }
+    // However it is held now is straight on (within reason).
+    set_level() { if (this.tilted != null) this.level = Math.max(-12, Math.min(12, this.sensed)); }
+
+    // Each frame: lean the bike as the phone leans.
+    steer(dt) {
+      const { app } = this, g = app.game;
+      if (this.tilt && this.tilted != null) this.tilted += (this.sensed - this.tilted) * (1 - Math.exp(-dt * 18));
+      if (!this.tilt || this.tilted == null || app.paused || g.state !== "ride" || g.carried || g.turning > 0 || g.cross || g.lifting) return;
+      const v = swerve(this.tilted - this.level) * (g.dir < 0 ? -1 : 1);
+      if (!v) return;
+      const to = Math.max(g.x - 0.8, Math.min(g.x + 0.8, g.to_x + v * dt));       // (never far ahead of the bike: level it and it stops)
+      g.to_x = Math.max(g.half_w(), Math.min(MR.chase.LANES - g.half_w(), to));
+    }
+
     press(key) { this.app.key({ key, preventDefault() {} }); }
 
     button(name, key, label) {
@@ -128,6 +197,7 @@
     tapped() {
       const { app } = this, g = app.game;
       this.wide();
+      this.set_level();
       if (app.paused) this.press("p");
       else if (["wipeout", "delivered"].includes(g.state)) { if (performance.now() - this.ended > 900) app.restart(); }
       else if (g.carried) this.press("ArrowUp");
@@ -158,8 +228,9 @@
     }
 
     // Each frame: what the buttons show.
-    update() {
+    update(dt = 0) {
       if (!this.on) return;
+      this.steer(dt);
       const { app, buttons: b } = this, g = app.game;
       const over = ["wipeout", "delivered"].includes(g.state);
       if (!over) this.ended = performance.now();
@@ -178,9 +249,10 @@
       set("slow", { hot: !!g.slowing, out: g.focus <= 0.03 });
       set("pause", { label: app.paused ? "GO ON" : "PAUSE", hot: app.paused });
       set("sound", { out: !app.sounds.on }); set("music", { out: !app.sounds.music });
+      if (b.tilt) set("tilt", { hot: this.tilt, hidden: !(over || g.carried || g.state === "intro" || app.paused) });
       set("level", { hidden: !(over || g.carried || g.state === "intro") });
     }
   }
 
-  MR.touch = { Drag, Touch, words, SIDE, UP };
+  MR.touch = { Drag, Touch, words, lean, swerve, SIDE, UP };
 })();

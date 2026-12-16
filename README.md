@@ -17,7 +17,7 @@ no libraries and no build step; the sound and music are made in code.
 | l | difficulty |
 | n m p | sound, music, pause |
 
-On a phone: drag sideways to steer, up and down for speed, tap to ride off; buttons for the rest.
+On a phone: drag sideways to steer, up and down for speed, tap to ride off; buttons for the rest. TILT steers by leaning the phone.
 
 Ride up the gold ramps of the ramp trucks and off the top; take the magenta ramps onto the
 overpasses and the cyan ones across to the bridge. Drop a music file of your own on the game to

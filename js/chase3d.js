@@ -1906,7 +1906,7 @@
       lines.push([`STAGE ${g.stage + 1}: ${g.spec.name.toUpperCase()}`, 1.3]);
       lines.push([g.stage === 0 ? "Get the package to the exit." : g.stage === 1 ? "More of them now." : "Oncoming traffic on the left. Stay sharp.", 1]);
       if (g.stage === 0) lines.push([`difficulty: ${g.difficulty.toUpperCase()}` + (touch ? "" : "   (l changes it)"), 0.9]);
-      if (touch && g.stage === 0) lines.push(["drag sideways: steer    drag up, down: speed", 1]);
+      if (touch && g.stage === 0) lines.push([(touch === "tilt" ? "tilt: steer" : "drag sideways: steer") + "    drag up, down: speed", 1]);
     }
     for (const [text] of g.messages) lines.push([touch ? MR.touch.words(text) : text, 1.15]);
     const again = touch ? "tap: ride again" : "r: ride again" + (ALONE ? "" : "    q: the fight");
@@ -2009,14 +2009,14 @@
         this.sounds.update(g, pressed.concat(g.events));
         g.events = [];
       }
-      if (touch) { this.pace(dt); this.touch.update(); }
+      if (touch) { this.pace(dt); this.touch.update(dt); }
       const slow = Math.max(0, Math.min(1, (1 - (g.time_scale ?? 1)) / (1 - C.SLOW)));
       this.renderer.draw(g, { view: this.view, slow, dt, paused: this.paused });
       const r = Math.min(2, window.devicePixelRatio || 1);
       const w = this.overlay.clientWidth, h = this.overlay.clientHeight;
       if (this.overlay.width !== Math.round(w * r) || this.overlay.height !== Math.round(h * r)) { this.overlay.width = Math.round(w * r); this.overlay.height = Math.round(h * r); }
       this.ctx.setTransform(r, 0, 0, r, 0, 0);
-      hud(this.ctx, g, { touch, paused: this.paused, w, h, sound: this.sounds.on, project: (gg, x) => this.renderer.project(gg, x) });
+      hud(this.ctx, g, { touch: touch && this.touch.tilt ? "tilt" : touch, paused: this.paused, w, h, sound: this.sounds.on, project: (gg, x) => this.renderer.project(gg, x) });
     }
 
     run() {

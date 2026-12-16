@@ -34,7 +34,7 @@
   const touch = (app) => !!(app.touch && app.touch.on);
   const about = (app, g) => ({ seconds: Math.round(played), stage: g.stage + 1, score: g.score, difficulty: g.difficulty, device: touch(app) ? "touch" : "keyboard" });
   const whole = (app, g) => ({ ...about(app, g), progress_percent: Math.round(100 * g.progress()), distance: Math.trunc(g.y), health: Math.max(0, g.health),
-    near_misses: g.near_misses, takedowns: g.takedowns, ...done, view: app.view, sound: app.sounds.on, music: app.sounds.music,
+    near_misses: g.near_misses, takedowns: g.takedowns, ...done, view: app.view, tilt: !!(app.touch && app.touch.tilt), sound: app.sounds.on, music: app.sounds.music,
     frames_a_second: shown > 0 ? Math.round(frames / shown) : 0, slowest_frame_ms: Math.round(slowest), ride_number: rides });
 
   let settings = null;
@@ -44,7 +44,7 @@
     if (!app || !app.game) return;
     const g = app.game;
     // the settings, when one changes
-    const set = { view: app.view, sound: app.sounds.on, music: app.sounds.music, difficulty: app.difficulty, paused: app.paused, own_track: !!app.sounds.track };
+    const set = { view: app.view, tilt: !!(app.touch && app.touch.tilt), sound: app.sounds.on, music: app.sounds.music, difficulty: app.difficulty, paused: app.paused, own_track: !!app.sounds.track, tilt: !!(app.touch && app.touch.tilt) };
     if (settings) for (const k in set) if (set[k] !== settings[k]) send("setting: " + k, { to: String(set[k]) });
     settings = set;
     if (ride && ride !== g) ride = null;                       // (a new ride was begun)
