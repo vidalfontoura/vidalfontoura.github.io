@@ -69,7 +69,7 @@
       return mix(ground, sky, smoothstep(-0.04, 0.04, e));
     }
     void main() {
-      vec3 n = normalize(v_nrm);
+      vec3 n = dot(v_nrm, v_nrm) > 1e-8 ? normalize(v_nrm) : vec3(0.0, 1.0, 0.0);
       vec3 V = normalize(u_eye - v_pos);
       if (dot(n, V) < 0.0) n = -n;
       float dist = length(u_eye - v_pos);
@@ -78,7 +78,7 @@
         // Wireframe: only the edges of the box, glowing (and now and then a lit window).
         vec3 d = min(v_box, 1.0 - v_box);
         float s = max(min(d.x, d.y), min(max(d.x, d.y), d.z));
-        float fw = fwidth(s);
+        float fw = max(fwidth(s), 1e-5);
         float edge = 1.0 - smoothstep(fw * 0.7, fw * 2.0, s);
         vec2 cell = floor(vec2((v_pos.x + v_pos.z) * 0.45, v_pos.y * 0.7));
         vec2 inner = fract(vec2((v_pos.x + v_pos.z) * 0.45, v_pos.y * 0.7));
@@ -91,14 +91,15 @@
         return;
       }
       float diff = max(dot(n, u_light), 0.0);
-      float rim = pow(1.0 - max(dot(n, V), 0.0), 3.0);
+      float facing = clamp(1.0 - dot(n, V), 0.0, 1.0);              // (never below nothing: a power of that is no number)
+      float rim = facing * facing * facing;
       vec3 h = normalize(u_light + V);
       float spec = pow(max(dot(n, h), 0.0), 48.0 + 200.0 * v_mat);
       c = v_col * (0.16 + 0.75 * diff) + (v_col + vec3(0.1, 0.35, 0.2)) * rim * 0.55 * (1.0 - v_mat * 0.6)
           + vec3(0.6, 0.8, 1.0) * spec * (0.5 + 2.5 * v_mat);
       c += v_col * max(-n.y, 0.0) * vec3(0.05, 0.25, 0.12);        // the grid's green glow from below
       if (v_mat > 0.0) {                                           // gloss: paint, chrome, glass
-        float fres = 0.04 + 0.96 * pow(1.0 - max(dot(n, V), 0.0), 5.0);
+        float fres = 0.04 + 0.96 * pow(facing, 5.0);
         c = mix(c, env(reflect(-V, n)) * (0.6 + 0.6 * v_mat), clamp(v_mat * (0.3 + 0.9 * fres), 0.0, 0.95));
       }
       c += v_emit;
@@ -116,12 +117,12 @@
     uniform float u_time; uniform float u_bike; uniform float u_oncoming_b; uniform float u_oncoming_c;
     in vec3 v_pos; in vec2 v_grid; in float v_kind; out vec4 o;
     float line(float c, float period, float px) {
-      float w = fwidth(c);
+      float w = max(fwidth(c), 1e-5);
       float f = abs(fract(c / period + 0.5) - 0.5) * period;
       return (1.0 - smoothstep(w * px * 0.5, w * (px * 0.5 + 1.2), f)) * clamp(1.6 - w * 2.2 / period, 0.0, 1.0);
     }
     float at(float c, float x, float px) {
-      float w = fwidth(c);
+      float w = max(fwidth(c), 1e-5);
       return 1.0 - smoothstep(w * px * 0.5, w * (px * 0.5 + 1.2), abs(c - x));
     }
     void main() {
@@ -143,7 +144,8 @@
           if (abs(x - (v_kind > 0.15 ? u_oncoming_b : v_kind > 0.05 ? u_oncoming_c : u_oncoming)) < 0.01) c += vec3(2.0, 1.4, 0.2) * l;
           else c += vec3(0.9, 1.1, 1.0) * l * dash;
         }
-        float pulse = exp(-pow(fract((along - u_time * 18.0) / 60.0) * 60.0 - 30.0, 2.0) * 0.02);
+        float away = fract((along - u_time * 18.0) / 60.0) * 60.0 - 30.0;
+        float pulse = exp(-away * away * 0.02);
         c += vec3(0.05, 0.4, 0.2) * pulse * (edges + grid);
       } else if (v_kind > 1.5) {
         // Water: the river, and the ocean; dark, moving, the sunset glittering on it.
@@ -198,7 +200,8 @@
       if (south > 0.0) {
         float az = atan(dir.x, dir.z);
         float band = sin(az * 3.0 + u_time * 0.15) * 0.04 + 0.16 + 0.03 * sin(az * 11.0 - u_time * 0.3);
-        float au = exp(-pow((e - band) / 0.05, 2.0)) * (0.6 + 0.4 * sin(az * 23.0 + u_time * 0.7));
+        float off = (e - band) / 0.05;
+        float au = exp(-off * off) * (0.6 + 0.4 * sin(az * 23.0 + u_time * 0.7));
         c += mix(vec3(0.1, 1.0, 0.5), vec3(0.6, 0.2, 1.0), smoothstep(0.1, 0.25, e)) * au * 0.5 * south;
         vec3 md = normalize(vec3(0.35, 0.22, 1.0));
         float m = dot(dir, md);
@@ -214,7 +217,7 @@
         ridge *= south;
         if (e < ridge && e > -0.02) {
           float gl = 0.0;
-          float fa = fwidth(az * 40.0), fe = fwidth(e * 60.0);
+          float fa = max(fwidth(az * 40.0), 1e-5), fe = max(fwidth(e * 60.0), 1e-5);
           gl = max(1.0 - smoothstep(0.0, fa * 1.5, abs(fract(az * 40.0) - 0.5) - 0.45),
                    1.0 - smoothstep(0.0, fe * 1.5, abs(fract((ridge - e) * 60.0) - 0.5) - 0.45));
           float cap = 1.0 - smoothstep(0.0, 0.012, ridge - e);
@@ -572,6 +575,7 @@
         this.prev = { leg: old, y: n.y, side: n.side, oncoming: this.on_a };
         this.legs.push(leg);
         this.leg = leg;
+        this.check_at = this.time + 1.0;            // (the heaviest moment: see soon after that there is a picture)
       }
     }
     // The road an overpass at y turns onto (side -1 left, 1 right) from road leg `old`.
@@ -719,6 +723,11 @@
         look = add(pivot, scale(cf, 5.5));
         fov = 55;
       }
+      if (!Number.isFinite(this.cam.yaw + this.cam.by + eye[0] + eye[1] + eye[2])) {      // (never: but then start the camera again)
+        this.trouble("camera lost");
+        this.cam = null;
+        return;
+      }
       this.cam.fov = this.cam.fov == null || !(dt > 0) ? fov : this.cam.fov + (fov - this.cam.fov) * (1 - Math.exp(-dt * 4));
       if (g.shake > 0) {
         const s = g.shake * 0.22;
@@ -834,6 +843,20 @@
       for (const b of g.blasts) if (!this.seen_blasts.has(b)) { this.seen_blasts.add(b); this.flash = Math.max(this.flash, 0.12 * b[3]); }
       if (!paused) this.flash = Math.max(0, this.flash - dt * 0.6);
       this.post.end({ slow, time: t, flash: this.flash, hurt: g.hurt > 0 && g.state === "ride" ? Math.min(1, g.hurt) * 0.35 : 0 });
+      if (this.check_at && t > this.check_at) {
+        this.check_at = null;
+        const most = this.post.glowing();
+        if (most != null && !(most > 0.01)) this.trouble("black picture", { glow: String(most), view, road: g.road, legs: g.legs.length });
+      }
+    }
+
+    // Something that should not happen: tell whoever listens (the published page counts these).
+    trouble(what, about = {}) {
+      this.told = this.told || {};
+      if (this.told[what]) return;
+      this.told[what] = true;
+      console.warn("trouble:", what, about);
+      if (typeof window !== "undefined" && window.dispatchEvent) window.dispatchEvent(new CustomEvent("mlo-trouble", { detail: { what, ...about } }));
     }
 
     // The world, from just behind the bike to the far distance: this road and its land, the roads of
@@ -1927,6 +1950,8 @@
   const kept = (name) => { try { return localStorage.getItem(name); } catch (e) { return null; } };
   const keep = (name, value) => { try { localStorage.setItem(name, value); } catch (e) { /* (private mode) */ } };
 
+  const kept_lost = () => { try { return Number(sessionStorage.getItem("mlo.lost") || 0) > 0; } catch (e) { return false; } };
+
   class ChaseApp {
     constructor(canvas, overlay, { behind = true, view = null, sound = null, music = null, volume, difficulty = null } = {}) {
       this.renderer = new Renderer(canvas);
@@ -1942,14 +1967,26 @@
                                                     volume: volume ?? MR.chasesound.DEFAULT_VOLUME });
       this.last = null;
       this.touch = MR.touch ? new MR.touch.Touch(this) : null;
-      canvas.addEventListener("webglcontextlost", (e) => e.preventDefault());      // (a phone may take the 3D away meanwhile)
-      canvas.addEventListener("webglcontextrestored", () => location.reload());
+      // A phone may take the 3D away (short of memory, or another app): the page starts again, less
+      // sharp, as soon as it is given back, or soon anyway if it is not.
+      this.lost = false;
+      canvas.addEventListener("webglcontextlost", (e) => {
+        e.preventDefault();
+        this.lost = true;
+        this.sounds.rest();
+        this.renderer.trouble("graphics lost", { jumping: this.game.air > 0, legs: this.game.legs.length, sharpness: this.renderer.sharpness || 2 });
+        let times = 0;
+        try { times = Number(sessionStorage.getItem("mlo.lost") || 0) + 1; sessionStorage.setItem("mlo.lost", times); } catch (err) { /* (private mode) */ }
+        if (times > 3) return;                         // (it will not stay: no use going round and round)
+        canvas.addEventListener("webglcontextrestored", () => location.reload());
+        setTimeout(() => location.reload(), 2500);
+      });
     }
 
     // On a phone: less sharp to begin with, and less again whenever it cannot keep up.
     pace(dt) {
       const R = this.renderer;
-      if (R.sharpness == null) { R.sharpness = 1.5; R.post.samples = 2; R.post.w = 0; this.slow_for = 0; this.frames = 0; }
+      if (R.sharpness == null) { R.sharpness = kept_lost() ? 0.8 : 1.5; R.post.samples = kept_lost() ? 0 : 2; R.post.w = 0; this.slow_for = 0; this.frames = 0; }
       if (!(dt > 0)) return;
       this.slow_for += dt; this.frames++;
       if (this.frames < 45) return;
@@ -1999,6 +2036,14 @@
 
     frame(now) {
       const touch = !!(this.touch && this.touch.on);
+      if (this.lost) {                                     // (no 3D to draw with just now)
+        this.last = now;
+        const w = this.overlay.clientWidth, h = this.overlay.clientHeight, x = this.ctx;
+        x.clearRect(0, 0, w, h);
+        x.font = "bold 15px Menlo, Consolas, monospace"; x.textAlign = "center"; x.fillStyle = "#7dffb2"; x.shadowBlur = 0;
+        x.fillText("The graphics stopped: starting again ...", w / 2, h / 2);
+        return;
+      }
       if (this.held) { this.last = now; return; }          // (waiting for the phone to be turned)
       const dt = this.last == null ? 0 : Math.min(0.1, (now - this.last) / 1000);
       this.last = now;
@@ -2034,7 +2079,7 @@
           if (this.touch && this.touch.on && this.game.state === "ride" && !this.game.carried) this.paused = true;   // (a call, another app)
         } else if (!this.paused && !this.held && this.sounds.ctx) this.sounds.wake();
       });
-      const loop = (t) => { requestAnimationFrame(loop); try { this.frame(t); } catch (err) { console.error(err); } };
+      const loop = (t) => { requestAnimationFrame(loop); try { this.frame(t); } catch (err) { console.error(err); this.renderer.trouble("error", { why: String(err && err.stack || err).slice(0, 300) }); } };
       requestAnimationFrame(loop);
     }
   }

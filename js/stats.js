@@ -82,6 +82,8 @@
     if (ride && !ride.told) { if (unsaid >= 3) { unsaid = 0; send("left mid-ride", whole(window.app, ride)); } }      // leaving in the middle of a ride
     else if (!rides) send("left without riding", { seconds: Math.round(performance.now() / 1000), upright: !!(window.app && window.app.held) });
   });
+  // Something went wrong with the picture: what, and on what sort of machine.
+  window.addEventListener("mlo-trouble", (e) => send("trouble", { ...e.detail, view: window.app && window.app.view, slow_motion: !!(window.app && window.app.game.slowing), device: window.app && touch(window.app) ? "touch" : "keyboard" }));
   window.addEventListener("orientationchange", () => send("phone turned", { to: window.matchMedia("(orientation: portrait)").matches ? "upright" : "sideways" }));
 
   // What the visitor's machine can do, once; and whether the game could not start at all.

@@ -134,7 +134,7 @@
       // (a browser lets the sound start when a finger lifts, not when it lands)
       window.addEventListener("pointerup", () => { if (!this.app.paused && !this.app.held) this.app.sounds.wake(); });
       for (const name of ["contextmenu", "gesturestart", "dblclick"]) document.addEventListener(name, (e) => e.preventDefault());
-      document.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
+      document.addEventListener("touchmove", (e) => { if (!(e.target.closest && e.target.closest("#scores .list"))) e.preventDefault(); }, { passive: false });      // (the scores scroll)
       const look = () => this.look();
       window.addEventListener("resize", look);
       window.addEventListener("orientationchange", look);

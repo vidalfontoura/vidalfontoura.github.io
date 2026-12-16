@@ -1,5 +1,5 @@
 "use strict";
-// The leaderboard: three initials after a ride, and the best ten. It watches the game from outside;
+// The leaderboard: three initials after a ride, and the best twenty. It watches the game from outside;
 // where the scores live is in <html data-scores="...">, and without that, or if it does not answer,
 // the game is as it was.
 (function () {
@@ -49,6 +49,7 @@
     #scores .bad { color: #ff7d8d; min-height: 1.5em; }
     #scores .board { display: flex; gap: 2.2em; align-items: center; padding: 1em; }
     #scores .side { display: flex; flex-direction: column; gap: .8em; max-width: 17em; }
+    #scores .list { max-height: 88vh; overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; scrollbar-color: #2c8a5c transparent; }
     #scores table { border-collapse: collapse; min-width: 19em; }
     #scores td { padding: 0 .6em; white-space: pre; }
     #scores td:nth-child(1), #scores td:nth-child(4) { text-align: right; }
@@ -113,7 +114,7 @@
         await ask(`/rides/${ride}/name`, { initials: name.join("") });
         keep("mlo.initials", name.join(""));
         stat("score saved", { score, difficulty, rank_today: ranks.day, rank_all_time: ranks.all });
-        open_board(difficulty, ranks.day <= 10 ? "day" : "all");
+        open_board(difficulty, ranks.day <= 20 ? "day" : "all");
       } catch (e) { bad.textContent = e.status ? e.message.toUpperCase() : "NO ANSWER: TRY AGAIN"; }
       busy = false;
     };
@@ -134,7 +135,7 @@
       });
   }
 
-  // --- the best ten ------------------------------------------------------------------
+  // --- the best twenty ------------------------------------------------------------------
   let asked = 0;
   function open_board(difficulty = window.app.difficulty, period = "day") {
     const table = el("table"), note = el("div", "", "loading ...");
@@ -142,7 +143,7 @@
     const tabs = (list, now, f) => el("div", "row", ...list.map(([k, label]) => button(label, k === now ? "on" : "", () => f(k))));
     show(el("div", "board",
             el("div", "side", el("h2", "", "BEST RIDERS"), tabs(PERIODS, period, (p) => open_board(difficulty, p)), tabs(LEVELS, difficulty, (d) => open_board(d, period)), el("div", "row", again)),
-            el("div", "", table, note)),
+            el("div", "list", table, note)),
       (k) => {
         const i = PERIODS.findIndex(([p]) => p === period), j = LEVELS.findIndex(([d]) => d === difficulty);
         if (["Enter", "Escape", "r", "R", "t", "T"].includes(k)) close();

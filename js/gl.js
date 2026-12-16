@@ -157,10 +157,15 @@
   const QUAD_VS = `
     in vec2 a_pos; out vec2 v_uv;
     void main() { v_uv = a_pos * 0.5 + 0.5; gl_Position = vec4(a_pos, 0.0, 1.0); }`;
-  const BRIGHT_FS = `
+  // (a colour that is no number, from some graphics chip's arithmetic, would be spread by the blur
+  // until the whole picture is black: it counts as dark instead, and nothing is brighter than 64)
+  const SAFE = `
+    float safe1(float v) { return v >= 0.0 ? min(v, 64.0) : 0.0; }
+    vec3 safe(vec3 c) { return vec3(safe1(c.r), safe1(c.g), safe1(c.b)); }`;
+  const BRIGHT_FS = SAFE + `
     uniform sampler2D u_src; uniform float u_threshold; in vec2 v_uv; out vec4 o;
     void main() {
-      vec3 c = texture(u_src, v_uv).rgb;
+      vec3 c = safe(texture(u_src, v_uv).rgb);
       float l = max(c.r, max(c.g, c.b));
       o = vec4(c * smoothstep(u_threshold, u_threshold + 0.5, l), 1.0);
     }`;
@@ -172,7 +177,7 @@
       c += (texture(u_src, v_uv + u_step * 3.2307692308).rgb + texture(u_src, v_uv - u_step * 3.2307692308).rgb) * 0.0702702703;
       o = vec4(c, 1.0);
     }`;
-  const FINAL_FS = `
+  const FINAL_FS = SAFE + `
     uniform sampler2D u_scene; uniform sampler2D u_bloom0; uniform sampler2D u_bloom1; uniform sampler2D u_bloom2;
     uniform float u_slow; uniform float u_time; uniform float u_flash; uniform float u_hurt; uniform vec2 u_res;
     in vec2 v_uv; out vec4 o;
@@ -187,15 +192,16 @@
       c.r = texture(u_scene, uv + d * ab).r;
       c.g = texture(u_scene, uv).g;
       c.b = texture(u_scene, uv - d * ab).b;
+      c = safe(c);
       vec3 bloom = texture(u_bloom0, uv).rgb * 0.9 + texture(u_bloom1, uv).rgb * 0.8 + texture(u_bloom2, uv).rgb * 0.9;
-      c += bloom * 0.8;
+      c += safe(bloom) * 0.8;
       c = aces(c * 1.1);
       // Slow motion: the colour drains toward a cold green, the code's own.
       float l = dot(c, vec3(0.299, 0.587, 0.114));
       c = mix(c, vec3(l * 0.55, l * 1.1, l * 0.75), u_slow * 0.55);
       c += u_flash * vec3(1.0, 0.92, 0.8);
       c = mix(c, c * vec3(1.6, 0.35, 0.35), u_hurt * 0.5);
-      float vig = smoothstep(0.95, 0.25, length(d * vec2(1.15, 1.0)) * (1.0 + 0.5 * u_slow));
+      float vig = 1.0 - smoothstep(0.25, 0.95, length(d * vec2(1.15, 1.0)) * (1.0 + 0.5 * u_slow));
       c *= mix(1.0, vig, 0.8);
       c *= 0.94 + 0.06 * sin(uv.y * u_res.y * 3.14159);              // faint scan lines
       c += (hash(uv * u_res + u_time) - 0.5) * 0.035;                   // film grain
@@ -236,6 +242,18 @@
         const lw = Math.max(1, Math.floor(w / k)), lh = Math.max(1, Math.floor(h / k));
         return [target(gl, lw, lh, { float: this.float }), target(gl, lw, lh, { float: this.float })];
       });
+    }
+    // Is there a picture? The brightest of the glow (there is always some), or null if it cannot say.
+    glowing() {
+      const gl = this.gl, l = this.levels && this.levels[2][0];
+      if (!l || !this.float) return null;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, l.fb);
+      const px = new Float32Array(l.w * l.h * 4);
+      gl.readPixels(0, 0, l.w, l.h, gl.RGBA, gl.FLOAT, px);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      let most = 0;
+      for (let i = 0; i < px.length; i++) if (i % 4 < 3) { if (!(px[i] >= 0)) return NaN; most = Math.max(most, px[i]); }
+      return most;
     }
     begin() {
       const gl = this.gl;
