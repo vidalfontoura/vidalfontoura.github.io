@@ -14,6 +14,9 @@
   const STEER = 4.5;
   const NUDGE = 0.5;
   const HEALTH = 5;
+  // Points are for getting on: a point for each road unit never ridden before, and no more points of
+  // any kind after this many seconds without one (riding up and down would be worth any amount).
+  const SLACK = 25.0, SLACK_BACK = 0.15;     // (and what each new road unit gives back)
   const FORGIVE = [0.07, 0.2];
   const FOCUS_TIME = 6.0;
   const GAINS = { near: 0.08, jump: 0.12, shard: 0.15, takedown: 0.25, kick: 0.05 };
@@ -217,6 +220,8 @@
       this.difficulty = DIFFICULTY[difficulty] ? difficulty : "normal";
       this.rng = new R.Random(seed);
       this.score = 0;
+      this.furthest = 0; this.paid = 0;      // the furthest along the road so far, and how much of it has been paid for
+      this.slack = SLACK;                    // seconds of points left without any new road (see earn)
       this.best_combo = 0;
       this.winding = 1.0;
       this.start(stage);
@@ -370,7 +375,7 @@
     throw_off(j, d) {
       j.state = "fall"; j.t = 0; j.dur = 0.8; j.from = [j.x, j.y, j.h]; j.on = null;
       j.vx = d * 3.2; j.vy = this.dir * -3;
-      this.score += 300; this.takedowns += 1;
+      this.earn(300); this.takedowns += 1;
       this.gain("kick");
       this.events.push(["hit", j.x]);
       this.burst(j.x, j.y, 12);
@@ -464,7 +469,7 @@
         const a = this.rng.uniform(0, Math.PI * 2), sp = this.rng.uniform(1, 3);
         this.sparks.push([v.x, v.y, Math.cos(a) * sp, Math.sin(a) * sp * 2 + v.speed * 0.5, this.rng.uniform(0.3, 0.7), "ghost"]);
       }
-      if (!quiet) { this.events.push(["shimmer", v.x]); this.score += 150; this.say("GHOST DISPELLED"); }
+      if (!quiet) { this.events.push(["shimmer", v.x]); this.earn(150); this.say("GHOST DISPELLED"); }
     }
 
     // A jumper lost its footing: it tumbles down onto the road and is gone.
@@ -527,6 +532,23 @@
         this.say("OIL!");
       }
       this.vehicles.push(v);
+    }
+
+    earn(points) { if (this.slack > 0) this.score += points; }
+
+    // New road under the wheels: paid by the unit, however many frames it takes.
+    new_road(dt) {
+      const got = this.y - this.furthest;
+      if (got > 0) {
+        this.furthest = this.y;
+        this.slack = Math.min(SLACK, this.slack + got * SLACK_BACK);
+        const whole = Math.floor(this.furthest) - this.paid;
+        if (whole > 0) { this.paid += whole; this.score += whole; }
+        return;
+      }
+      const had = this.slack;
+      this.slack = Math.max(0, this.slack - dt);
+      if (had > 0 && this.slack === 0) this.say("NO MORE POINTS: GET TO THE EXIT", { seconds: 2.5 });
     }
 
     gain(what) { this.focus = Math.min(1.0, this.focus + GAINS[what]); }
@@ -652,7 +674,7 @@
       // (through a U-turn the bike goes from riding one way to the other: along the road it slows to a stop and back)
       const along = this.turning > 0 ? this.turn_from * Math.cos(Math.PI * (1 - this.turning / TURN_TIME)) : this.dir;
       if (!this.lifting) this.y += along * this.speed * world;
-      this.score += Math.trunc(this.speed * world) * (this.dir < 0 ? 2 : 1);
+      this.new_road(dt);
       this.move_world(world);
       this.ride_top(world);
       this.collide();
@@ -857,7 +879,7 @@
       this.explode(v.x, v.y, { size: v.kind === "truck" || v.kind === "rogue" ? 1.6 : isHunter(v.kind) ? 1.1 : 0.8 });
       if (isHunter(v.kind)) {
         this.takedowns += 1;
-        this.score += v.kind === "rogue" ? 2000 : v.kind === "federal" ? 800 : 500;
+        this.earn(v.kind === "rogue" ? 2000 : v.kind === "federal" ? 800 : 500);
         this.gain("takedown");
         this.say(v.kind === "rogue" ? "THE WHITE CAR IS DOWN!" : "TAKEDOWN!");
       }
@@ -895,7 +917,7 @@
           if (v.kind === "crate") {
             v.y = -1e9;
             for (const [k, n] of Object.entries(CRATE)) this.ammo[k] = Math.min(AMMO_MAX[k], this.ammo[k] + n);
-            this.score += 100;
+            this.earn(100);
             this.events.push(["chime", this.x, "crate"]);
             this.say("AMMO!");
             continue;
@@ -910,7 +932,7 @@
           if (v.kind === "shard") {
             v.y = -1e9;
             this.shards += 1;
-            this.score += 50;
+            this.earn(50);
             this.gain("shard");
             this.events.push(["chime", this.x, "shard"]);
             continue;
@@ -946,7 +968,7 @@
           if (gap < NEAR && !v.wrecked) {
             v.passed = true;
             this.near_misses += 1;
-            this.score += this.dir < 0 ? 200 : 100;
+            this.earn(this.dir < 0 ? 200 : 100);
             this.gain("near");
             this.events.push(["swish_punch", v.x, "near"]);
           }
@@ -970,7 +992,7 @@
                 if (isHunter(v.kind)) {
                   v.state = "back"; v.timer = 1.8;
                   v.aiming = 0.0; v.rounds = 0;
-                  this.score += 200;
+                  this.earn(200);
                   this.say("SPUN OUT!");
                 }
                 this.events.push(["swish_punch", v.x, "screech"]);
@@ -1130,7 +1152,7 @@
       ramp.passed = true;
       this.to_x = this.x;
       this.events.push(["jump", this.x, "launch"]);
-      this.score += 300;
+      this.earn(300);
       this.gain("jump");
       this.say(to === 1 ? "UP ONTO THE BRIDGE!" : "DOWN TO THE HIGHWAY!", { seconds: 1.6 });
     }
@@ -1141,7 +1163,7 @@
       this.top = v; this.top_x = v.x;
       v.cruise = v.cruise ?? v.speed; v.passed = true;
       this.to_x = v.x;
-      this.score += 100;
+      this.earn(100);
       this.gain("jump");
       this.events.push(["land", this.x, "touch"]);
       this.say("UP THE TRUCK!");
@@ -1175,7 +1197,7 @@
         off(0.6 + 0.03 * this.speed, null);
         v.cruise = Math.max(3, Math.min(v.cruise, this.speed - 5));     // (it falls back, to be clear of the landing)
         v.speed = Math.min(v.speed, Math.max(3, this.speed - 4));
-        this.score += 250;
+        this.earn(250);
         this.gain("jump");
         this.events.push(["jump", this.x, "launch"]);
         this.say("OVER THE TOP!");
@@ -1208,7 +1230,7 @@
       this.next_hunter = Math.min(this.next_hunter, 4);
       this.next_obstacle = Math.max(this.next_obstacle, this.y + 25);
       this.stage_banner = 3.5;
-      this.score += 1000;
+      this.earn(1000);
       this.events.push(["gong", this.x, "stage"]);
       this.say(`STAGE ${done} CLEAR  +1000`, { seconds: 2.5 });
     }
@@ -1222,7 +1244,7 @@
       this.lifting = { y0: this.y, y1, side: o.side, x0: this.x, over: o };
       this.to_x = this.x;
       this.events.push(["jump", this.x, "launch"]);
-      this.score += 400;
+      this.earn(400);
       this.gain("jump");
       this.say(o.side < 0 ? "UP AND LEFT, ONTO THE CROSSING!" : "UP AND RIGHT, ONTO THE CROSSING!", { seconds: 1.8 });
     }
@@ -1257,7 +1279,7 @@
       this.next_big = Math.max(this.next_big, this.y + 10);
       this.next_obstacle = Math.max(this.next_obstacle, this.y + 40);
       this.next_hunter = Math.max(this.next_hunter, 3);
-      if (left) this.score += 250 * left;
+      if (left) this.earn(250 * left);
       if (left) this.say(left > 1 ? `LOST ${left} OF THEM!` : "LOST THEM!", { seconds: 1.8 });
     }
 
@@ -1277,14 +1299,14 @@
       this.spec = { ...this.spec, oncoming: this.road === 1 ? (this.bridge_flow < 0 ? LANES : 0) : this.base_oncoming };
       if (this.road === 1 && this.bridge_flow < 0) this.say("ONCOMING TRAFFIC ON THE BRIDGE!", { seconds: 1.8 });
       if (this.road === 0) this.bridge_flow = this.rng.random() < 0.4 ? -1 : 1;   // (the next bridge may run the other way)
-      if (left) { this.score += 250 * left; this.say(left > 1 ? `LOST ${left} OF THEM!` : "LOST THEM!", { seconds: 1.6 }); }
+      if (left) { this.earn(250 * left); this.say(left > 1 ? `LOST ${left} OF THEM!` : "LOST THEM!", { seconds: 1.6 }); }
     }
 
     jump(ramp) {
       this.air = this.air_full = AIR[0] + AIR[1] * this.speed;
       ramp.passed = true;
       this.events.push(["jump", this.x, "launch"]);
-      this.score += 150;
+      this.earn(150);
       this.gain("jump");
       this.say("AIR!");
     }
@@ -1484,7 +1506,7 @@
             // The bike got out of the way: the chaser can't stop, and skids on across the road.
             v.state = "skid"; v.timer = 0.55; v.vx *= 0.85;
             this.events.push(["swish_kick", v.x, "screech"]);
-            this.score += 150; this.gain("near");
+            this.earn(150); this.gain("near");
             this.say("DODGED!");
           } else {
             v.vx = 0.0;
@@ -1530,12 +1552,12 @@
       if (h.hp <= 0) {
         this.wreck(h);
         if (near) {
-          this.score += 500; this.takedowns += 1; this.gain("takedown");
+          this.earn(500); this.takedowns += 1; this.gain("takedown");
           this.say(`${HUNTER[h.kind].name} CRASHED!`, { seconds: 1.6 });
         }
       } else {
         h.state = "back"; h.timer = 1.3; h.vx = away * 1.6; h.aiming = 0; h.rounds = 0;
-        if (near) { this.score += 200; this.say("THEY HIT A CAR!"); }
+        if (near) { this.earn(200); this.say("THEY HIT A CAR!"); }
       }
     }
 

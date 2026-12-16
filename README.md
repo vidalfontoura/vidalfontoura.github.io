@@ -23,3 +23,7 @@ Ride up the gold ramps of the ramp trucks and off the top; take the magenta ramp
 overpasses and the cyan ones across to the bridge. Drop a music file of your own on the game to
 ride to it.
 Visits are counted anonymously and without cookies, with [Umami](https://umami.is) (`js/stats.js`).
+
+**Leaderboard.** Saving a score makes its three initials, score and country public. Also kept, and not
+shown: a random id in the player's browser, the rides it made, and the region and city their connection
+suggests. IP addresses are not stored. The visit counts above are separate and not linked to it.
