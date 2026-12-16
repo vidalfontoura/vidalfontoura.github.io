@@ -54,6 +54,9 @@
       big_explosion: [blast(2.3, 23), 1.0, 8],
       horn: [env(lowpass(mix(square(0.6, 370), square(0.6, 466)), 2200), { attack: 0.02, hold: 0.35, decay: 0.15 }), 0.26, 3],
       tunnel: [whoosh(rng, 1.1, 150, 900), 0.6, 3],
+      portal: [tail(mix([swell(old.shimmer), 0.7], [bell(tone(2.0, 55, { f1: 165 })), 0.9], [whoosh(rng, 1.8, 120, 1400), 0.6]), { seconds: 1.0 }), 0.6, 7],
+      through: [tail(mix([whoosh(rng, 1.4, 2600, 120), 1.0], [bell(tone(1.4, 330, { f1: 55 })), 0.8], [boom(0.9, 110, 30, 0.4), 0.7]), { seconds: 1.2 }), 0.7, 9],
+      meteor: [bell(mix([tone(1.7, 1250, { f1: 260 }), 0.35], [whoosh(rng, 1.7, 2400, 260), 0.8])), 0.28, 4],
       ghosts: [tail(mix([swell(old.shimmer), 0.8], [bell(tone(1.2, 180, { f1: 95 })), 0.6]), { seconds: 0.8 }), 0.5, 6],
       rogue: [tail(mix(old.gong, [env(lowpass(square(1.8, 55, { f1: 41 }), 500), { attack: 0.05, hold: 0.7, decay: 0.8 }), 0.8]), { seconds: 1.0 }), 0.8, 8],
       // good news
