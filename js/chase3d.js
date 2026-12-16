@@ -1958,7 +1958,8 @@
       this.overlay = overlay;
       this.ctx = overlay.getContext("2d");
       this.difficulty = difficulty || (typeof localStorage !== "undefined" && localStorage.getItem("mlo.difficulty")) || "normal";
-      this.game = new Chase({ stage: 0, difficulty: this.difficulty });
+      this.rides = Number(kept("mlo.rides")) || 0;
+      this.game = this.new_game();
       this.behind = behind;
       this.view = view || (behind ? "behind" : "above");
       this.paused = false;
@@ -2029,8 +2030,11 @@
       else if (C.KEYS[k] || C.KEYS[lower]) this.game.command(C.KEYS[k] || C.KEYS[lower]);
     }
 
+    // (somebody's first three rides begin more gently)
+    new_game() { return new Chase({ stage: 0, difficulty: this.difficulty, gentle: this.rides < 3 }); }
+
     restart() {
-      this.game = new Chase({ stage: 0, difficulty: this.difficulty });
+      this.game = this.new_game();
       this.renderer.trail = [];
     }
 
@@ -2051,6 +2055,7 @@
       if (!this.paused && dt > 0) {
         const pressed = g.events;              // (what the keys did since the last step, which clears the list)
         g.step(dt);
+        if (this.counted !== g && g.state === "ride" && !g.carried) { this.counted = g; keep("mlo.rides", ++this.rides); }
         this.sounds.update(g, pressed.concat(g.events));
         g.events = [];
       }

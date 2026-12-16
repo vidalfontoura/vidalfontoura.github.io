@@ -31,7 +31,7 @@
 
   const CSS = `
     #scores { position: fixed; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; background: rgba(0,6,4,.88); touch-action: none;
-      font: bold clamp(11px, 3.9vh, 18px)/1.5 Menlo, Consolas, monospace; color: #d6ffe6; -webkit-user-select: none; user-select: none; }
+      font: bold clamp(11px, calc(var(--high, 1vh) * 3.9), 18px)/1.5 Menlo, Consolas, monospace; color: #d6ffe6; -webkit-user-select: none; user-select: none; }
     #scores[hidden], #scores-open[hidden] { display: none; }
     #scores button, #scores-open { font: inherit; color: #d6ffe6; background: rgba(5,20,16,.6); border: 1.5px solid rgba(125,255,178,.55); border-radius: .6em; padding: .35em .8em;
       cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
@@ -49,7 +49,7 @@
     #scores .bad { color: #ff7d8d; min-height: 1.5em; }
     #scores .board { display: flex; gap: 2.2em; align-items: center; padding: 1em; }
     #scores .side { display: flex; flex-direction: column; gap: .8em; max-width: 17em; }
-    #scores .list { max-height: 88vh; overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; scrollbar-color: #2c8a5c transparent; }
+    #scores .list { max-height: calc(var(--high, 1vh) * 88); overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; scrollbar-color: #2c8a5c transparent; }
     #scores table { border-collapse: collapse; min-width: 19em; }
     #scores td { padding: 0 .6em; white-space: pre; }
     #scores td:nth-child(1), #scores td:nth-child(4) { text-align: right; }
@@ -95,6 +95,19 @@
     } else if (e.key.toLowerCase() === "t" && !opener.hidden) { e.preventDefault(); e.stopImmediatePropagation(); open_board(); }
   }, true);
 
+  // --- telling friends ----------------------------------------------------------------
+  let result = null;                         // the ride just ended: { score, difficulty, by }
+  async function share(b) {
+    const { score, difficulty, by } = result;
+    const url = `${location.origin}${location.pathname}?beat=${score}${by ? `&by=${by}` : ""}&on=${difficulty}`;
+    const text = `I made ${score.toLocaleString("en")} points in Mona Lisa Overdrive (${difficulty}). Beat me!`;
+    const said = (t) => { b.textContent = t; setTimeout(() => { b.textContent = "SHARE"; }, 1800); };
+    try {
+      if (navigator.share && window.matchMedia("(pointer: coarse)").matches) { await navigator.share({ title: document.title, text, url }); stat("shared", { how: "phone", score, difficulty }); }
+      else { await navigator.clipboard.writeText(`${text} ${url}`); said("LINK COPIED"); stat("shared", { how: "copied", score, difficulty }); }
+    } catch (e) { if (e.name !== "AbortError") said("NOT POSSIBLE HERE"); }       // (AbortError: they thought better of it)
+  }
+
   // --- three initials ---------------------------------------------------------------
   function enter(ride, score, ranks, difficulty) {
     const name = [...(/^[A-Z0-9]{3}$/.test(kept("mlo.initials") || "") ? kept("mlo.initials") : "AAA")];
@@ -113,6 +126,7 @@
       try {
         await ask(`/rides/${ride}/name`, { initials: name.join("") });
         keep("mlo.initials", name.join(""));
+        if (result) result.by = name.join("");
         stat("score saved", { score, difficulty, rank_today: ranks.day, rank_all_time: ranks.all });
         open_board(difficulty, ranks.day <= 20 ? "day" : "all");
       } catch (e) { bad.textContent = e.status ? e.message.toUpperCase() : "NO ANSWER: TRY AGAIN"; }
@@ -140,13 +154,15 @@
   function open_board(difficulty = window.app.difficulty, period = "day") {
     const table = el("table"), note = el("div", "", "loading ...");
     const again = button(over() ? "RIDE AGAIN" : "BACK", "go", close);
+    const send_on = button("SHARE", "go", () => share(send_on));
     const tabs = (list, now, f) => el("div", "row", ...list.map(([k, label]) => button(label, k === now ? "on" : "", () => f(k))));
     show(el("div", "board",
-            el("div", "side", el("h2", "", "BEST RIDERS"), tabs(PERIODS, period, (p) => open_board(difficulty, p)), tabs(LEVELS, difficulty, (d) => open_board(d, period)), el("div", "row", again)),
+            el("div", "side", el("h2", "", "BEST RIDERS"), tabs(PERIODS, period, (p) => open_board(difficulty, p)), tabs(LEVELS, difficulty, (d) => open_board(d, period)), el("div", "row", again, ...(over() && result ? [send_on] : []))),
             el("div", "list", table, note)),
       (k) => {
         const i = PERIODS.findIndex(([p]) => p === period), j = LEVELS.findIndex(([d]) => d === difficulty);
         if (["Enter", "Escape", "r", "R", "t", "T"].includes(k)) close();
+        else if ((k === "s" || k === "S") && over() && result) share(send_on);
         else if (k === "ArrowLeft" || k === "ArrowRight") open_board(difficulty, PERIODS[(i + (k === "ArrowRight" ? 1 : 2)) % 3][0]);
         else if (k === "ArrowUp" || k === "ArrowDown") open_board(LEVELS[(j + (k === "ArrowDown" ? 1 : 2)) % 3][0], period);
       });
@@ -175,12 +191,13 @@
     if (!ride || ride.ended) return;
     if (!over()) { if (!app.paused && !app.held && !document.hidden) ride.seconds += dt; return; }
     ride.ended = true;
-    const r = ride, result = { score: g.score, stage: g.stage + 1, seconds: Math.floor(r.seconds), distance: Math.floor(g.furthest), won: g.state === "delivered",
+    result = { score: g.score, difficulty: g.difficulty };
+    const r = ride, ended = { score: g.score, stage: g.stage + 1, seconds: Math.floor(r.seconds), distance: Math.floor(g.furthest), won: g.state === "delivered",
                                extra: { near_misses: g.near_misses, takedowns: g.takedowns } };
     r.id.then(async (id) => {
       if (!id) return;                                           // (no answer at the start: no board this time)
-      const [{ ranks }] = await Promise.all([ask(`/rides/${id}/finish`, result), new Promise((ok) => setTimeout(ok, 1400))]);     // (a moment to see the wipeout)
-      if (window.app.game === g && panel.hidden) enter(id, result.score, ranks, g.difficulty);
+      const [{ ranks }] = await Promise.all([ask(`/rides/${id}/finish`, ended), new Promise((ok) => setTimeout(ok, 1400))]);     // (a moment to see the wipeout)
+      if (window.app.game === g && panel.hidden) enter(id, ended.score, ranks, g.difficulty);
     }).catch((e) => console.warn("score not sent:", e.message));
   }, 200);
 })();

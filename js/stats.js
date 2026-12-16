@@ -89,7 +89,7 @@
   // What the visitor's machine can do, once; and whether the game could not start at all.
   window.addEventListener("load", () => setTimeout(() => {
     if (!window.app) { send("could not start", { why: (document.getElementById("oops").textContent || "").split("\n")[1] || "unknown" }); return; }
-    send("game loaded", { seconds: Math.round(performance.now() / 100) / 10, device: touch(window.app) ? "touch" : "keyboard", upright: !!window.app.held,
+    send("game loaded", { seconds: Math.round(performance.now() / 100) / 10, device: touch(window.app) ? "touch" : "keyboard", upright: !!window.app.held, turned_itself: !!(window.app.touch && window.app.touch.sideways), inside: (/Instagram|FBAN|FBAV|TikTok|musical_ly|Snapchat/i.exec(navigator.userAgent) || ["-"])[0],
                           cores: navigator.hardwareConcurrency || 0, pixel_ratio: window.devicePixelRatio || 1, window: innerWidth + "x" + innerHeight });
   }, 1500));
 })();

@@ -40,7 +40,12 @@
   const WORDS = [["↑ TO RIDE OFF THE CARRIER", "TAP TO RIDE OFF THE CARRIER"], [": z / x TO KICK!", ": KICK IT OFF!"], [" (SPACE)", ""]];
   const words = (text) => WORDS.reduce((s, [a, b]) => s.replace(a, b), text);
 
+  // Browsers inside other apps: many stay upright however the phone is held.
+  const INSIDE = /Instagram|FBAN|FBAV|FB_IAB|musical_ly|Bytedance|TikTok|Snapchat|Pinterest|LinkedInApp|\bLine\//i;
+
   const CSS = `
+    html.sideways body { position: fixed; left: 0; top: 0; width: var(--long); height: var(--short); transform-origin: 0 0; transform: translateX(var(--short)) rotate(90deg); }
+    html.sideways #scores .list { touch-action: pan-x pan-y; }
     #touch { position: fixed; inset: 0; pointer-events: none; font: bold 11px Menlo, Consolas, monospace; -webkit-user-select: none; user-select: none; }
     #touch button { pointer-events: auto; touch-action: none; margin: 0; padding: 0; font: inherit; color: #d6ffe6; background: rgba(5,20,16,.45);
       border: 1.5px solid rgba(125,255,178,.55); border-radius: 12px; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
@@ -69,6 +74,8 @@
       this.on = false;                       // a touch screen is in use
       this.drags = new Map();
       this.ended = 0;
+      this.itself = INSIDE.test(navigator.userAgent);      // held upright, the game turns its own picture
+      this.sideways = false;                 // and it is doing so now
       this.tilt = false;                     // steering by tilting
       this.tilted = null; this.level = 0;    // how far it leans now, and what counts as level
       if (window.matchMedia && matchMedia("(pointer: coarse)").matches) this.start();
@@ -103,24 +110,26 @@
       this.turn = document.createElement("div");
       this.turn.id = "turn";
       this.turn.hidden = true;
-      // (Android can be turned from here even with its rotation locked; an iPhone cannot)
-      const can = !!(document.documentElement.requestFullscreen && screen.orientation && screen.orientation.lock);
       this.turn.innerHTML = "<i></i><div>TURN YOUR PHONE SIDEWAYS</div><small>" +
-        (can ? "or tap here, and the game turns itself" : "Nothing happens? Switch off the rotation lock in Control Center.") + "</small>";
-      this.turn.addEventListener("click", () => this.wide());
+        "or tap here, and the game turns itself</small>";
+      // (Android can turn the whole screen; where that is not possible, the game turns its picture)
+      this.turn.addEventListener("click", () => {
+        this.wide();
+        setTimeout(() => { if (this.app.held) { this.itself = true; this.look(); } }, document.documentElement.requestFullscreen ? 700 : 0);
+      });
       document.body.append(this.root, this.turn);
 
       const road = this.app.overlay;
       road.style.touchAction = "none";
       road.addEventListener("pointerdown", (e) => {
         if (e.pointerType === "mouse") return;
-        this.drags.set(e.pointerId, new Drag(e.clientX, e.clientY, e.timeStamp));
+        this.drags.set(e.pointerId, new Drag(...this.at(e), e.timeStamp));
         try { road.setPointerCapture(e.pointerId); } catch (err) { /* (already lifted) */ }
       });
       road.addEventListener("pointermove", (e) => {
         const d = this.drags.get(e.pointerId);
         if (!d) return;
-        for (const c of d.move(e.clientX, e.clientY)) {
+        for (const c of d.move(...this.at(e))) {
           if (c === "faster" && this.app.game.carried) continue;      // (that takes a tap)
           if (!this.app.paused) this.app.game.command(c);
         }
@@ -128,7 +137,7 @@
       road.addEventListener("pointerup", (e) => {
         const d = this.drags.get(e.pointerId);
         this.drags.delete(e.pointerId);
-        if (d && d.tap(e.clientX, e.clientY, e.timeStamp)) this.tapped();
+        if (d && d.tap(...this.at(e), e.timeStamp)) this.tapped();
       });
       road.addEventListener("pointercancel", (e) => this.drags.delete(e.pointerId));
       // (a browser lets the sound start when a finger lifts, not when it lands)
@@ -143,15 +152,21 @@
 
     // Start steering by tilting (quiet: as it was left last time, so say nothing if it cannot).
     async lean_in(quiet = false) {
-      const say = (text) => { if (!quiet) this.app.game.say(text, { seconds: 2.0 }); };
+      const say = (text, seconds = 2.0) => { if (!quiet) this.app.game.say(text, { seconds }); };
+      // (an iPhone remembers a no and does not ask again until its browser is closed; inside another app it may never ask)
+      const refused = (why) => {
+        const inside = INSIDE.test(navigator.userAgent);
+        say(inside ? "NO TILT IN THIS APP: OPEN IN SAFARI" : "TILT BLOCKED: CLOSE BROWSER, TRY AGAIN", 6.0);
+        if (!quiet) window.dispatchEvent(new CustomEvent("mlo-trouble", { detail: { what: "tilt refused", why, inside } }));
+      };
       try {
         const D = DeviceOrientationEvent;
-        if (D.requestPermission && (await D.requestPermission()) !== "granted") { say("TILT WAS NOT ALLOWED"); return; }
-      } catch (e) { say("TILT WAS NOT ALLOWED"); return; }
+        if (D.requestPermission && (await D.requestPermission()) !== "granted") { refused("denied"); return; }
+      } catch (e) { refused(String(e && e.name)); return; }
       this.tilted = null;
       this.sense = this.sense || ((e) => {
         if (e.beta == null || e.gamma == null) return;
-        const angle = (screen.orientation && screen.orientation.angle) ?? window.orientation ?? 90;
+        const angle = ((screen.orientation && screen.orientation.angle) ?? window.orientation ?? 90) + (this.sideways ? 90 : 0);
         const now = lean(e.beta, e.gamma, angle);
         this.sensed = now;                        // (it only tells when that changes: steer evens it out)
         if (this.tilted == null) { this.tilted = now; this.set_level(); }
@@ -210,9 +225,15 @@
       Promise.resolve(el.requestFullscreen({ navigationUI: "hide" })).then(() => screen.orientation.lock("landscape")).catch(() => {});
     }
 
-    // Upright? Then ask for the phone to be turned, and hold the game meanwhile.
+    // Where a finger is on the picture, which may be turned.
+    at(e) { return this.sideways ? [e.clientY, window.innerWidth - e.clientX] : [e.clientX, e.clientY]; }
+
+    // Upright? Then turn the picture, or ask for the phone to be turned and hold the game meanwhile.
     look() {
-      const up = window.innerHeight > window.innerWidth, { app } = this;
+      const { app } = this, W = window.innerWidth, H = window.innerHeight, page = document.documentElement;
+      const side = H > W && this.itself, up = H > W && !side;
+      if (side !== this.sideways) { this.sideways = side; this.drags.clear(); this.tilted = null; page.classList.toggle("sideways", side); }
+      for (const [k, v] of [["--long", H], ["--short", W], ["--high", W / 100]]) { if (side) page.style.setProperty(k, v + "px"); else page.style.removeProperty(k); }
       if (up === !!app.held) return;
       app.held = up;
       this.turn.hidden = !up;

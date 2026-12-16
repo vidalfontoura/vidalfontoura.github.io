@@ -17,6 +17,7 @@
   // Points are for getting on: a point for each road unit never ridden before, and no more points of
   // any kind after this many seconds without one (riding up and down would be worth any amount).
   const SLACK = 25.0, SLACK_BACK = 0.15;     // (and what each new road unit gives back)
+  const EASE = 20.0;
   const FORGIVE = [0.07, 0.2];
   const FOCUS_TIME = 6.0;
   const GAINS = { near: 0.08, jump: 0.12, shard: 0.15, takedown: 0.25, kick: 0.05 };
@@ -216,7 +217,8 @@
   }
 
   class Chase {
-    constructor({ seed = null, stage = 0, difficulty = "normal" } = {}) {
+    constructor({ seed = null, stage = 0, difficulty = "normal", gentle = false } = {}) {
+      this.gentle = gentle;                  // an easier first EASE seconds, for somebody new
       this.difficulty = DIFFICULTY[difficulty] ? difficulty : "normal";
       this.rng = new R.Random(seed);
       this.score = 0;
@@ -284,7 +286,9 @@
       }
       this.inside = false;
       this.stage_banner = 0;      // seconds the next stage's title still shows (riding on into it)
-      for (let i = 0; i < this.spec.traffic; i++) this.spawn_traffic({ ahead: this.rng.uniform(6, 40) });
+      this.off_at = null;         // when it rode off the carrier
+      if (this.easy_going()) this.next_obstacle = 110.0;
+      for (let i = 0; i < this.traffic_wanted(); i++) this.spawn_traffic({ ahead: this.rng.uniform(6, 40) });
       const lane = Math.max(this.spec.oncoming, Math.floor(LANES / 2));
       this.vehicles = this.vehicles.filter((v) => !(Math.abs(v.x - lane - 0.5) < 0.7 && -4 < v.y && v.y < 36));
       this.carrier = new Vehicle("carrier", lane + 0.5, SIZES.carrier[1] / 2 - 0.9, SPEED_START);
@@ -489,8 +493,13 @@
       this.events.push(["jump", this.x, "launch"]);
       this.messages = this.messages.filter(([t]) => !t.startsWith("↑"));
       this.say("GO!");
-      this.next_hunter = Math.max(this.next_hunter, 4.0);
+      this.off_at = this.t;
+      this.next_hunter = Math.max(this.next_hunter, this.gentle ? EASE : 4.0);
     }
+
+    // Still in the easier beginning of somebody's first rides?
+    easy_going() { return this.gentle && this.stage === 0 && (this.off_at == null || this.t - this.off_at < EASE); }
+    traffic_wanted() { return this.easy_going() ? Math.ceil(this.spec.traffic / 2) : this.spec.traffic; }
 
     // A bomb or oil dropped behind the bike, or the EMP set off.
     use(weapon) {
@@ -1314,7 +1323,7 @@
     traffic_and_hunters(dt, { hunters = true } = {}) {
       const spec = this.spec;
       const cars = this.vehicles.filter((v) => (v.kind === "car" || v.kind === "truck") && !v.wrecked);
-      if (cars.length < spec.traffic) this.spawn_traffic();
+      if (cars.length < this.traffic_wanted()) this.spawn_traffic();
       const in_the_way = (x, v) => this.vehicles.some((o) => o.obstacle && !PICKUPS.includes(o.kind) &&
                                                        Math.abs(o.x - x) < 0.6 && 0 < o.y - v.y && o.y - v.y < (v.ramp ? 26 : 14));
       for (const v of cars) {
