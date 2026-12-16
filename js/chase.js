@@ -76,6 +76,10 @@
   // front. h: their length; ramp: how much of it the ramp is; roof: how high (world units); cab: the
   // front end, which the bike leaves the roof before.
   const BIG = { h: 8.6, ramp: 3.0, roof: 1.37, cab: 1.2, every: [100, 170], first: 60 };
+  // The underground stages: every lane is a track, with trains on some of them and always two or
+  // more left empty. car: how long one carriage is; a train with a ramp down at its back can be ridden.
+  const TRAIN = { car: 5.2, ahead: 72, ramp_cars: 2 };
+  SIZES.train = [0.84, TRAIN.car * 3];
   SIZES.lift = [1.1, 1.8];      // a bomb goes off for anything passing near it, not only right over it
 
   // The browser version's road: straights and curves, one after another (the Python's winds all
@@ -132,11 +136,17 @@
 
   const STAGES = [
     { name: "The overpass", bends: 1.1, length: 900, traffic: 6, police: 2, federal: 1, rogue: false, every: 10.0,
-      oncoming: 0, trucks: 0.15, obstacles: [70, 110], walls: false },
+      oncoming: 0, trucks: 0.15, obstacles: [70, 110], walls: false, blurb: "Get the package to the exit." },
+    { name: "The subway", under: true, bends: 0.35, length: 700, traffic: 6, police: 1, federal: 0, rogue: false, every: 11.0,
+      oncoming: 0, trucks: 0.15, obstacles: [60, 95], walls: false, blurb: "Trains! A green light: that track is empty.",
+      trains: { gap: [16, 28], against: 0.25, parked: 0.2, ramp: 0.45, most: 3 } },
     { name: "The interchange", bends: 1.3, length: 1100, traffic: 7, police: 3, federal: 1, rogue: true, every: 7.5,
-      oncoming: 0, trucks: 0.25, obstacles: [55, 90], walls: false },
+      oncoming: 0, trucks: 0.25, obstacles: [55, 90], walls: false, blurb: "More of them now." },
+    { name: "The express line", under: true, bends: 0.35, length: 800, traffic: 7, police: 2, federal: 1, rogue: false, every: 8.5,
+      oncoming: 0, trucks: 0.2, obstacles: [50, 80], walls: false, blurb: "Faster trains, and more of them coming at you.",
+      trains: { gap: [11, 20], against: 0.45, parked: 0.15, ramp: 0.45, most: 3 } },
     { name: "Against the flow", bends: 1.5, length: 1300, traffic: 9, police: 3, federal: 2, rogue: true, every: 6.5,
-      oncoming: 2, trucks: 0.2, obstacles: [50, 80], walls: true },
+      oncoming: 2, trucks: 0.2, obstacles: [50, 80], walls: true, blurb: "Oncoming traffic on the left. Stay sharp." },
   ];
 
   const isHunter = (k) => HUNTERS.includes(k);
@@ -190,12 +200,12 @@
   // traffic toward the bike, and onto it if they can; a kick throws one off.
   const JUMPER = { every: [4.5, 7.5], reach: [6.5, 2.6], bike_reach: [4.5, 2.0], leap: 0.75, ride: [0.5, 1.1],
                    hold: 1.6, most: 2, give_up: 7.0 };
-  const ROOF = { car: 0.66, police: 0.7, federal: 0.8, rogue: 0.56, truck: 1.4, carrier: 0.7 };
+  const ROOF = { car: 0.66, police: 0.7, federal: 0.8, rogue: 0.56, truck: 1.4, carrier: 0.7, train: 1.4 };
 
   // How hard the browser version is (d chooses): health, and how much traffic and how many
   // chasers each stage brings, how often, and how close together the things on the road are.
   const DIFFICULTY = {
-    easy: { health: 7, traffic: 0.7, police: -1, federal: -1, every: 1.5, obstacles: 1.25, rogue_from: 2 },
+    easy: { health: 7, traffic: 0.7, police: -1, federal: -1, every: 1.5, obstacles: 1.25, rogue_from: 4 },
     normal: { health: HEALTH, traffic: 1, police: 0, federal: 0, every: 1, obstacles: 1, rogue_from: 0 },
     hard: { health: 4, traffic: 1.25, police: 1, federal: 1, every: 0.75, obstacles: 0.85, rogue_from: 0 },
   };
@@ -206,7 +216,8 @@
     return { ...spec, traffic: Math.max(2, Math.round(spec.traffic * d.traffic)),
              police: Math.max(1, spec.police + d.police), federal: Math.max(0, spec.federal + d.federal),
              every: spec.every * d.every, obstacles: spec.obstacles.map((o) => o * d.obstacles),
-             rogue: spec.rogue && stage >= d.rogue_from };
+             rogue: spec.rogue && stage >= d.rogue_from,
+             trains: spec.trains && { ...spec.trains, gap: spec.trains.gap.map((o) => o * d.obstacles), most: level === "easy" ? 2 : spec.trains.most } };
   }
 
   // What a jumper's attack looks like to crash(): a vehicle-like thing beside the bike.
@@ -274,8 +285,10 @@
       // (one road for the whole journey: the stages follow on from each other along it)
       const ends = []; let sum = 0;
       for (const st of STAGES) ends.push(sum += st.length);
-      this.course = course(this.phases[0], sum + 600, (y) => STAGES[Math.min(STAGES.length - 1, ends.findIndex((e) => y < e) < 0 ? STAGES.length - 1 : ends.findIndex((e) => y < e))].bends);
+      const before = stage ? ends[stage - 1] : 0;
+      this.course = course(this.phases[0], sum + 600, (y) => (STAGES[ends.findIndex((e) => y + before < e)] || STAGES[STAGES.length - 1]).bends);
       this.y0 = 0;                // where this stage began along the road
+      this.unders = []; this.plan_unders(); this.next_train = 0;
       // tunnels along the road: [where one starts, where it ends]
       this.tunnels = [];
       const trng = new R.Random(this.phases[1]);       // (its own numbers: the rest of the game's stay as they were)
@@ -284,6 +297,7 @@
         this.tunnels.push([y, y + len]);
         y += len + trng.uniform(260, 430);
       }
+      this.tunnels = this.tunnels.filter(([a, b]) => !this.unders.some((u) => b > u.a - 70 && a < u.b + 70));
       this.inside = false;
       this.stage_banner = 0;      // seconds the next stage's title still shows (riding on into it)
       this.off_at = null;         // when it rode off the carrier
@@ -686,12 +700,13 @@
       this.new_road(dt);
       this.move_world(world);
       this.ride_top(world);
+      this.bridge_end();
       this.collide();
       this.traffic_and_hunters(world);
       this.jumpers_step(world);
       this.stage_banner = Math.max(0, this.stage_banner - dt);
       const inside = this.road === 0 && this.in_tunnel(this.y);
-      if (inside && !this.inside) { this.say("INTO THE TUNNEL", { seconds: 1.2 }); this.events.push(["whistle", this.x, "tunnel"]); }
+      if (inside && !this.inside) { this.say(this.under_at(this.y) ? "DOWN INTO THE SUBWAY" : "INTO THE TUNNEL", { seconds: 1.2 }); this.events.push(["whistle", this.x, "tunnel"]); }
       this.inside = inside;
       if (this.y - this.y0 >= this.spec.length) {
         if (this.stage + 1 < STAGES.length) this.next_stage();
@@ -783,7 +798,7 @@
       this.fly(dt);
       for (const b of this.blasts) b[2] += dt;
       this.blasts = this.blasts.filter((b) => b[2] < 0.9);
-      this.vehicles = this.vehicles.filter((v) => { const ahead = (v.y - this.y) * this.dir; return -16 < ahead && ahead < (v.far ? 95 : 60); });
+      this.vehicles = this.vehicles.filter((v) => { const ahead = (v.y - this.y) * this.dir; return (v.kind === "train" ? -12 - v.h / 2 : -16) < ahead && ahead < (v.far ? 95 : 60); });
     }
 
     // Their bullets and rounds: a bullet stops in whatever it hits; a round explodes.
@@ -864,7 +879,7 @@
       const bike = types_bike(this);
       const all = this.vehicles.concat([bike]);
       for (const v of this.vehicles) {
-        if (v.wrecked || v.obstacle) continue;
+        if (v.wrecked || v.obstacle || (v.kind === "train" && v.oncoming)) continue;      // (an oncoming train does not stop)
         const ahead = v.speed >= 0 ? 1 : -1;
         for (const o of all) {
           if (o === v || (o !== bike && (o.obstacle || o.oncoming !== v.oncoming))) continue;
@@ -878,7 +893,7 @@
     }
 
     wreck(v) {
-      if (v.wrecked) return;
+      if (v.wrecked || v.kind === "train") return;
       v.wrecked = true; v.state = "wreck";
       if (v.kind === "barrel" || v.kind === "bomb") {
         this.vehicles = this.vehicles.filter((o) => o !== v);
@@ -992,6 +1007,7 @@
         for (const b of this.vehicles.slice(i + 1)) {
           if ((a.wrecked && b.wrecked) || PICKUPS.includes(a.kind) || PICKUPS.includes(b.kind) || a.kind === "ghost" || b.kind === "ghost" ||
               !overlap(a.box(), b.box())) continue;
+          if (a.kind === "train" || b.kind === "train") { this.into_train(...(a.kind === "train" ? [b, a] : [a, b])); continue; }
           if (a.obstacle !== b.obstacle) {
             const [o, v] = a.obstacle ? [a, b] : [b, a];
             if (o.kind === "oil") {
@@ -1049,12 +1065,17 @@
 
     // The bike hits v (null: thrown by a blast), or is shot by v: it hurts.
     crash(v, { harm = null } = {}) {
-      this.health -= harm != null ? harm : v != null && v.kind === "rogue" ? 2 : 1;
+      const train = v != null && v.kind === "train";
+      this.health -= harm != null ? harm : v != null && (v.kind === "rogue" || (train && v.speed * this.dir < 0)) ? 2 : 1;
       this.hurt = INVULNERABLE;
       this.speed *= 0.45;
       this.want = Math.max(SPEED_MIN, this.want - SPEED_STEP);
       const side = v == null || this.x > v.x ? 1 : -1;
       this.to_x = Math.max(this.half_w(), Math.min(LANES - this.half_w(), this.x + side * 0.6));
+      if (train) {                                   // thrown onto an empty track beside it
+        const t = Math.trunc(v.x), free = this.free_tracks().filter((l) => Math.abs(l - t) === 1);
+        if (free.length) this.to_x = py.min_by(free, (l) => Math.abs(l + 0.5 - this.x)) + 0.5;
+      }
       this.shake = 0.8;
       this.burst(this.x, this.y + 0.4, 14);
       this.events.push(["thud", this.x, "crash"]);
@@ -1070,7 +1091,7 @@
     // --- traffic and interceptors ------------------------------------------------
     lane_free(lane, y, span, { ignore = null } = {}) {
       const cx = lane + 0.5;
-      return this.vehicles.every((v) => v === ignore || Math.abs(v.x - cx) > 0.7 || Math.abs(v.y - y) > span + (v.ramp ? 2.7 : 0));
+      return this.vehicles.every((v) => v === ignore || Math.abs(v.x - cx) > 0.7 || Math.abs(v.y - y) > span + (v.kind === "train" ? v.h / 2 : v.ramp ? 2.7 : 0));
     }
 
     spawn_traffic({ ahead = null } = {}) {
@@ -1080,6 +1101,7 @@
         const oncoming = lane < spec.oncoming;
         const truck = !oncoming && this.rng.random() < spec.trucks;
         const y = this.y + this.dir * (ahead != null ? ahead : (this.fresh > 0 ? this.rng.uniform(46, 58) : this.rng.uniform(22, 34)) + ((oncoming ? 1 : -1) * this.dir > 0 ? 12 : 0));
+        if (this.no_cars(y)) return;
         if (this.lane_free(lane, y, 4.5)) {
           const kind = truck ? "truck" : "car";
           const speed = oncoming ? -this.rng.uniform(6, 9) : truck ? this.rng.uniform(5, 7) : this.rng.uniform(7, 11);
@@ -1092,6 +1114,7 @@
     // Something on the road at y: a barrier, a ramp, a ramp with a barrier past it, barrels;
     // in the last stage, now and then a wall across every lane but the one with a ramp.
     place_obstacles(y) {
+      if (this.under_at(y)) return this.place_on_tracks(y);
       const spec = this.spec, r = this.rng;
       const lanes = py.range(LANES);
       const add = (kind, lane, at, dx = 0.0) => this.vehicles.push(new Vehicle(kind, lane + 0.5 + dx, at, 0.0));
@@ -1131,7 +1154,7 @@
         const kind = this.rng.choice(["fire", "fire", "spark", "debris"]);
         this.sparks.push([x, y, Math.cos(a) * sp, Math.sin(a) * sp * 1.6 + this.speed * 0.5, this.rng.uniform(0.4, 1.2), kind]);
       }
-      const spared = ["ramp", "leap", "lift", "oil", ...PICKUPS];
+      const spared = ["ramp", "leap", "lift", "oil", "train", ...PICKUPS];
       for (const v of this.vehicles.slice()) {
         const d = hypot(v.x - x, (v.y - y) * 0.6);
         if (d < BLAST * size && !spared.includes(v.kind) && !(v.x === x && v.y === y)) {
@@ -1175,7 +1198,7 @@
       this.earn(100);
       this.gain("jump");
       this.events.push(["land", this.x, "touch"]);
-      this.say("UP THE TRUCK!");
+      this.say(v.kind === "train" ? "UP ON THE TRAIN!" : "UP THE TRUCK!");
     }
 
     // How high the bike is on the truck under it (world units).
@@ -1222,7 +1245,119 @@
       }
     }
 
-    in_tunnel(y, pad = 0) { return (this.tunnels || []).some(([a, b]) => y > a - pad && y < b + pad); }
+    in_tunnel(y, pad = 0) {
+      return (this.tunnels || []).some(([a, b]) => y > a - pad && y < b + pad) || (this.unders || []).some((u) => y > u.a - pad && y < u.b + pad);
+    }
+
+    // --- the underground -----------------------------------------------------------------
+    // Where the road runs underground, from this stage on: { a, b: from, to; s: the stage }.
+    plan_unders() {
+      const was = this.unders.filter((u) => u.s <= this.stage);
+      this.unders = was;
+      let y = this.y0;
+      for (let s = this.stage; s < STAGES.length; s++) {
+        const b = y + STAGES[s].length;
+        const now = was.find((u) => u.s === s);
+        if (now) now.b = b;
+        else if (STAGES[s].under) this.unders.push({ a: s === this.stage ? y - 60 : y, b, s });      // (begun down there: no way in to see)
+        y = b;
+      }
+    }
+    under_at(y) { return this.unders.find((u) => y >= u.a && y < u.b) || null; }
+    no_cars(y) { return this.unders.some((u) => y > u.a - 75 && y < u.b + 8); }
+
+    // The tracks with no train on them and nothing in the way.
+    free_tracks() {
+      return py.range(LANES).filter((l) => !this.vehicles.some((v) => Math.trunc(v.x) === l &&
+        (v.kind === "train" || ((v.kind === "barrier" || v.kind === "barrel") && (v.y - this.y) * this.dir > -2))));
+    }
+    // Can track t be taken too? Beside every taken track there must still be an empty one.
+    can_take(t, free = this.free_tracks()) {
+      const left = free.filter((l) => l !== t);
+      return free.includes(t) && left.length >= 2 && py.range(LANES).every((l) => left.some((f) => Math.abs(f - l) <= 1));
+    }
+
+    rails(dt) {
+      for (const v of this.vehicles) {
+        if (v.kind !== "train") continue;
+        const u = this.under_at(v.y);
+        if (v.speed > 0 && (!u || v.y + v.h / 2 > u.b - 10)) v.speed = Math.max(0, v.speed - 14 * dt);      // the end of the line
+      }
+      for (const u of this.unders) for (const v of this.vehicles) {        // the highway's last cars hurry off
+        if ((v.kind !== "car" && v.kind !== "truck") || v.wrecked || v.oncoming || v.y < u.a - 40 || v.y > u.b) continue;
+        v.speed = Math.min(24, v.speed + 8 * dt);
+        if (v.y > u.a + 10 && v.y - this.y > 35 && this.top !== v) v.y = -1e9;
+      }
+      if (this.carried) return;
+      this.next_train -= this.speed * dt;
+      if (this.next_train > 0) return;
+      this.next_train = 3;
+      const r = this.rng, mid = this.y + this.dir * (TRAIN.ahead + 8), u = this.under_at(mid);
+      if (!u || mid - 9 < u.a + 10 || mid + 9 > u.b - 10) return;
+      const cfg = harden(STAGES[u.s], u.s, this.difficulty).trains;
+      if (this.vehicles.filter((v) => v.kind === "train").length >= cfg.most) return;
+      const free = this.free_tracks(), able = free.filter((t) => this.can_take(t, free));
+      if (!able.length) return;
+      const mine = Math.trunc(this.x), t = able.includes(mine) && r.random() < 0.35 ? mine : r.choice(able);
+      const roll = r.random(), room = u.b - mid > 130;
+      const speed = roll < cfg.against ? -r.uniform(7, 10) : roll < cfg.against + cfg.parked || !room ? 0 : r.uniform(5, 7.5);
+      const v = new Vehicle("train", t + 0.5, mid, speed);
+      v.ramp = speed > 0 && this.dir > 0 && r.random() < cfg.ramp;
+      v.cars = v.ramp ? TRAIN.ramp_cars : r.choice([2, 3, 3]);
+      v.h = v.cars * TRAIN.car + (v.ramp ? BIG.ramp : 0);
+      v.line = r.randrange(5);                         // (its colour)
+      v.far = true;
+      this.vehicles.push(v);
+      this.next_train = r.uniform(...cfg.gap);
+    }
+
+    // On the tracks: a jump ramp, sometimes with a barrier past it, or barrels; never in the only way through.
+    place_on_tracks(y) {
+      const r = this.rng, free = this.free_tracks(), able = free.filter((t) => this.can_take(t, free)), choice = r.random();
+      const add = (kind, lane, at, dx = 0.0) => this.vehicles.push(new Vehicle(kind, lane + 0.5 + dx, at, 0.0));
+      if (choice < 0.4 || !able.length) { if (free.length) add("ramp", r.choice(free), y); return; }
+      const t = r.choice(able);
+      if (choice < 0.75) { add("ramp", t, y - 2.2); add("barrier", t, y); }
+      else for (let i = 0; i < 2; i++) add("barrel", t, y + i * 0.6, r.uniform(-0.2, 0.2));
+    }
+
+    // Something runs into a train, or a train into it: the train goes on.
+    into_train(o, train) {
+      if (o.kind === "train" || o.wrecked || o.kind === "oil" || o.kind === "carrier") return;
+      if (o.kind === "barrel") this.wreck(o);
+      else if (o.kind === "bomb") { if (o.armed <= 0) this.wreck(o); }
+      else if (o.obstacle) { this.burst(o.x, o.y, 8); o.y = -1e9; }
+      else if (isHunter(o.kind)) this.crash_into(o, train);
+      else this.wreck(o);
+    }
+
+    // A chaser keeps off the trains, unless it is ramming: round the one ahead, not into the one beside it.
+    mind_trains(v, x0, dt) {
+      if (v.state === "ram" || v.state === "skid") return;
+      for (const t of this.vehicles) {
+        if (t.kind !== "train") continue;
+        const need = (t.w + v.w) / 2 + 0.04, gap = t.y - t.h / 2 - (v.y + v.h / 2);
+        if (Math.abs(t.y - v.y) < (t.h + v.h) / 2 + 0.4) {
+          if (Math.abs(x0 - t.x) >= need - 0.05 && Math.abs(v.x - t.x) < need) v.x = t.x + (x0 >= t.x ? 1 : -1) * need;
+        } else if (gap > 0 && gap < 4 + Math.max(0, v.speed - t.speed) * 1.1 && Math.abs(v.x - t.x) < need) {
+          const free = this.free_tracks();
+          if (free.length) {
+            const to = py.min_by(free, (l) => Math.abs(l + 0.5 - x0)) + 0.5, most = HUNTER[v.kind].steer * 1.8 * dt;
+            v.x = x0 + Math.max(-most, Math.min(most, to - x0));
+          }
+          if (gap < 5) v.speed = Math.max(Math.max(0, t.speed), v.speed - 16 * dt);
+        }
+      }
+    }
+
+    // The bridge stops where the road goes underground: down to the highway, ramp or no ramp.
+    bridge_end() {
+      if (this.road !== 1 || this.cross || this.air > 0 || this.top || this.dir < 0 || this.turning > 0) return;
+      const u = this.unders.find((o) => o.b > this.y);
+      if (!u || u.a - this.y > 2 * this.speed + 14) return;
+      this.leap_across({});
+      this.say("THE BRIDGE ENDS: DOWN TO THE SUBWAY!", { seconds: 1.8 });
+    }
 
     // Into the next stage without stopping: the same road, the same traffic, on it goes; its own
     // rules from here (more chasers, oncoming lanes ...), the hearts refilled, the ammo topped up.
@@ -1230,6 +1365,7 @@
       const done = this.stage + 1;
       this.stage += 1;
       this.y0 = this.y;
+      this.plan_unders();
       this.spec = harden(STAGES[this.stage], this.stage, this.difficulty);
       this.base_oncoming = this.spec.oncoming;
       if (this.road === 1) this.spec = { ...this.spec, oncoming: this.bridge_flow < 0 ? LANES : 0 };
@@ -1322,6 +1458,7 @@
 
     traffic_and_hunters(dt, { hunters = true } = {}) {
       const spec = this.spec;
+      this.rails(dt);
       const cars = this.vehicles.filter((v) => (v.kind === "car" || v.kind === "truck") && !v.wrecked);
       if (cars.length < this.traffic_wanted()) this.spawn_traffic();
       const in_the_way = (x, v) => this.vehicles.some((o) => o.obstacle && !PICKUPS.includes(o.kind) &&
@@ -1366,18 +1503,20 @@
         } else this.next_big += 4;
       }
       if (this.y + 32 > this.next_shard) {
-        let lane = this.rng.randrange(LANES);
+        // (underground they lie on an empty track)
+        const some = () => (this.under_at(this.next_shard) ? this.rng.choice(this.free_tracks()) : this.rng.randrange(LANES));
+        let lane = some();
         const n = this.rng.choice([1, 3, 3, 5]);
         for (let i = 0; i < n; i++) {
           if (this.lane_free(lane, this.next_shard + i * 1.5, 0.8))
             this.vehicles.push(new Vehicle("shard", lane + 0.5, this.next_shard + i * 1.5, 0.0));
         }
         if (this.rng.random() < 0.18) {
-          lane = this.rng.randrange(LANES);
+          lane = some();
           if (this.lane_free(lane, this.next_shard + 9, 1.0)) this.vehicles.push(new Vehicle("repair", lane + 0.5, this.next_shard + 9, 0.0));
         }
         if (this.rng.random() < 0.22) {
-          lane = this.rng.randrange(LANES);
+          lane = some();
           if (this.lane_free(lane, this.next_shard + 15, 1.0)) this.vehicles.push(new Vehicle("crate", lane + 0.5, this.next_shard + 15, 0.0));
         }
         this.next_shard += this.rng.uniform(22, 40);
@@ -1388,7 +1527,7 @@
       }
       if (this.dir > 0 && this.y + 45 > this.next_leap && this.next_leap < this.y0 + spec.length - 40 && !this.carried) {
         const lane = this.road === 0 ? LANES - 1 : 0;
-        if (this.in_tunnel(this.next_leap, 25)) this.next_leap += 15;
+        if (this.in_tunnel(this.next_leap, 25) || (this.road === 0 && this.in_tunnel(this.next_leap + 130))) this.next_leap += 15;
         else if (this.lane_free(lane, this.next_leap, 6)) {
           this.vehicles.push(new Vehicle("leap", lane + 0.5, this.next_leap, 0.0));
           this.next_leap += this.rng.uniform(...LEAP.every);
@@ -1423,7 +1562,7 @@
       if (other_cars < Math.max(3, spec.traffic - 2) && this.rng.random() < dt * 3) {
         const lane = this.rng.randrange(this.road === 1 ? Math.min(this.base_oncoming, LANES - 1) : 0, LANES), y = this.y + this.dir * this.rng.uniform(55, 88);
         const against = this.road === 1 ? lane < this.base_oncoming : this.bridge_flow < 0;   // (the other road's flow)
-        if (!this.others.some((o) => Math.abs(o.x - lane - 0.5) < 0.6 && Math.abs(o.y - y) < 5)) {
+        if (!this.no_cars(y) && !this.others.some((o) => Math.abs(o.x - lane - 0.5) < 0.6 && Math.abs(o.y - y) < 5)) {
           const truck = this.rng.random() < spec.trucks;
           const sp = against ? -this.rng.uniform(6, 9) : truck ? this.rng.uniform(5, 7) : this.rng.uniform(7, 11);
           this.others.push(new Vehicle(truck && !against ? "truck" : "car", lane + 0.5, y, sp));
@@ -1464,7 +1603,8 @@
 
     // Another one after the bike, coming up from behind.
     send(kind) {
-      const lane = this.rng.randrange(Math.min(this.spec.oncoming, LANES - 1), LANES);
+      const free = this.under_at(this.y) ? this.free_tracks() : [];
+      const lane = free.length ? this.rng.choice(free) : this.rng.randrange(Math.min(this.spec.oncoming, LANES - 1), LANES);
       this.vehicles.push(new Vehicle(kind, lane + 0.5, this.y - 13, this.speed + HUNTER[kind].catch));
       this.say(kind !== "rogue" ? `${HUNTER[kind].name} BEHIND` : "THE WHITE CAR!", { seconds: 2.0 });
       if (kind === "rogue") this.events.push(["gong", this.x, "rogue"]);
@@ -1541,6 +1681,7 @@
           }
         }
       }
+      this.mind_trains(v, x0, dt);
       v.lat = dt > 0 ? (v.x - x0) / dt + v.vx : v.vx;
     }
 
@@ -1550,8 +1691,10 @@
       if (h.wrecked || (h.bump || 0) > 0) return;
       h.bump = 0.8;
       const away = h.x >= o.x ? 1 : -1;
-      o.vx += -away * Math.min(2.4, 0.8 + Math.abs(h.lat || 0) * 0.4);
-      o.speed *= 0.85;
+      if (o.kind !== "train") {
+        o.vx += -away * Math.min(2.4, 0.8 + Math.abs(h.lat || 0) * 0.4);
+        o.speed *= 0.85;
+      }
       if (o.kind === "car" && Math.abs(h.lat || 0) > 3) this.wreck(o);
       this.events.push(["power", h.x, "crash"]);
       this.burst((h.x + o.x) / 2, (h.y + o.y) / 2, 12);
@@ -1566,7 +1709,7 @@
         }
       } else {
         h.state = "back"; h.timer = 1.3; h.vx = away * 1.6; h.aiming = 0; h.rounds = 0;
-        if (near) { this.earn(200); this.say("THEY HIT A CAR!"); }
+        if (near) { this.earn(200); this.say(o.kind === "train" ? "THEY HIT A TRAIN!" : "THEY HIT A CAR!"); }
       }
     }
 
@@ -1615,7 +1758,7 @@
     return ["steel", "gold", "green", "purple", "brown", "indigo", "red"][Math.trunc(Math.abs(v.x * 7 + v.speed * 3)) % 7];
   }
 
-  MR.chase = { OVERPASS, BIG, GAP, LEAP, GHOST, isChaser, TURN_TIME, TURN_SLOW, JUMPER, ROOF, j_hit, DIFFICULTY, DIFFICULTIES, harden, ROAD, COURSE_STEP, course, LANES, SPEED_MIN, SPEED_MAX, SPEED_START, SPEED_STEP, ACCEL, STEER, NUDGE, HEALTH, FORGIVE, FOCUS_TIME,
+  MR.chase = { TRAIN, OVERPASS, BIG, GAP, LEAP, GHOST, isChaser, TURN_TIME, TURN_SLOW, JUMPER, ROOF, j_hit, DIFFICULTY, DIFFICULTIES, harden, ROAD, COURSE_STEP, course, LANES, SPEED_MIN, SPEED_MAX, SPEED_START, SPEED_STEP, ACCEL, STEER, NUDGE, HEALTH, FORGIVE, FOCUS_TIME,
                GAINS, SHOT_COST, SHOT_SPEED, SHOT_RANGE, SLOW, NEAR, KICK_REACH, KICK_COOLDOWN, INVULNERABLE, KMH,
                RAMP_ANGLE, RAMP_MIDDLE, AIR, BLAST, AMMO, AMMO_MAX, CRATE, BOMB_FUSE, BOMB_ARM, OIL_TIME, EMP_REACH,
                EMP_STUN, DRIFT, SIZES, CARRIER_WAIT, OBSTACLES, PICKUPS, MINE, GUNS, LANE_LONG, HUNTERS, HUNTER,

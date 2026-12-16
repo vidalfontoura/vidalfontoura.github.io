@@ -185,7 +185,7 @@
     const hide = !(panel.hidden && !app.held && (over() || g.carried));
     if (opener.hidden !== hide) opener.hidden = hide;
     if (ride && ride.game !== g) ride = null;
-    if (!ride && g.state === "ride" && !g.carried) {
+    if (!ride && g.state === "ride" && !g.carried && !app.from) {        // (practice from a later stage does not count)
       ride = { game: g, seconds: 0, id: ask("/rides", { difficulty: g.difficulty, device: app.touch && app.touch.on ? "touch" : "keyboard", version: VERSION }).then((b) => b.ride).catch(() => null) };
     }
     if (!ride || ride.ended) return;

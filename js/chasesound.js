@@ -69,6 +69,9 @@
       kick: [boom(0.32, 150, 42, 0.16), 0.5, 0],
       snare: [mix([env(highpass(noise(0.25, rng), 1100), { attack: 0.001, decay: 0.12 }), 0.8], [boom(0.15, 240, 150, 0.06), 0.7]), 0.2, 0],
       hat: [env(highpass(noise(0.06, rng), 6000), { attack: 0.001, decay: 0.03 }), 0.07, 0],
+      open: [env(highpass(noise(0.22, rng), 5200), { attack: 0.001, decay: 0.11 }), 0.13, 0],
+      clap: [mix(...[0, 0.011, 0.024].map((at) => [env(highpass(lowpass(noise(0.2, rng), 5200), 900), { attack: 0.001, decay: at ? 0.09 : 0.012 }), 0.7, at])), 0.24, 0],
+      rise: [map(highpass(noise(1.6, rng), 1800), (v, t) => v * (t / 1.6) ** 2), 0.16, 0],
     };
   }
 
@@ -86,11 +89,16 @@
     return gear;
   }
 
-  // The music: four bars, one chord each (A minor, F, C, G); notes are MIDI numbers.
-  const BPM = 112;
-  const CHORDS = [[45, [57, 60, 64]], [41, [57, 60, 65]], [48, [55, 60, 64]], [43, [55, 59, 62]]];
-  const BASS = [0, null, 0, 12, 0, null, 0, 12, 0, null, 0, 12, 0, 12, 7, 12];
+  // The music: fast, dark techno. Sixteen bars that build up, drop and go round again, over four
+  // chords (E minor twice, F, G); notes are MIDI numbers. BASS rolls between the kicks; ACID is the
+  // squelching line; STABS are short chords like an orchestra's brass, off the beat.
+  const BPM = 140;
+  const CHORDS = [[40, [64, 67, 71]], [40, [64, 67, 74]], [41, [65, 69, 72]], [43, [62, 67, 71]]];
+  const BASS = [null, 0, 0, 12, null, 0, 0, 0, null, 0, 0, 12, null, 0, 10, 12];
+  const ACID = [0, null, 12, 0, 3, null, 0, 15, null, 0, 12, null, 7, 0, 10, 12];
+  const STABS = [[0, 3, 6, 10], [0, 3, 6, 8, 11, 14]];
   const ARP = [0, 1, 2, 1, 0, 2, 1, 2];
+  const BARS = 16;
   const hz = (midi) => 440 * 2 ** ((midi - 69) / 12);
 
   // The player's own music, if there is any: music/track.mp3 (or one of the others) next to the
@@ -217,6 +225,7 @@
       this.effects = this.gain(this.muffle, 1);
       this.world = this.gain(this.muffle, 1);
       this.tune = this.gain(this.muffle, 0);
+      this.pump = this.gain(this.tune, 1);
       // the tunnel's echo, heard only inside one
       this.echo = this.gain(this.muffle, 0);
       const back = this.filter("lowpass", 1800, this.echo);
@@ -342,7 +351,13 @@
       const police = nearest(["police"], 20), dark = nearest(["federal", "rogue"], 16);
       const close = police && police[1] > 0.6;             // (right behind you it yelps)
       follow(this.siren, police, 0.11, 880 + 330 * Math.sin(g.t * 2 * Math.PI * (close ? 2.6 : 0.5)));
-      follow(this.growl, dark, 0.3, dark && dark[0].kind === "rogue" ? 34 + 3 * Math.sin(g.t * 9) : 47);
+      let train = null;                                    // (a train rumbles all along its length)
+      for (const v of g.vehicles) if (v.kind === "train") {
+        const near = 1 - Math.hypot((v.x - g.x) * 2, Math.max(0, Math.abs(v.y - g.y) - v.h / 2)) / 14;
+        if (near > (train ? train[1] : 0)) train = [v, near];
+      }
+      if (dark || !train) follow(this.growl, dark, 0.3, dark && dark[0].kind === "rogue" ? 34 + 3 * Math.sin(g.t * 9) : 47);
+      else follow(this.growl, train, 0.34, 29 + 2 * Math.sin(g.t * 23) + Math.abs(train[0].speed - g.speed * g.dir) * 0.4);
 
       this.play_track(rate, over);
       this.glide(this.tune.gain, !this.music || this.track ? 0 : over ? 0.25 : 0.75, 0.4);
@@ -352,11 +367,11 @@
     // Oncoming cars in your lane sound their horns, the pitch falling as they come past.
     horns(g, side, rate) {
       for (const v of g.vehicles) {
-        if ((v.kind !== "car" && v.kind !== "truck") || v.wrecked || this.honked.has(v)) continue;
+        if ((v.kind !== "car" && v.kind !== "truck" && v.kind !== "train") || v.wrecked || this.honked.has(v)) continue;
         const ahead = (v.y - g.y) * g.dir;
-        if (v.speed * g.dir >= 0 || ahead < 3 || ahead > 13 || Math.abs(v.x - g.x) > 0.6) continue;
+        if (v.speed * g.dir >= 0 || ahead < 3 || ahead > (v.kind === "train" ? 45 : 13) || Math.abs(v.x - g.x) > 0.6) continue;
         this.honked.add(v);
-        this.play("horn", { side: side(v.x), rate: rate * (v.kind === "truck" ? 0.6 : 1.05) });
+        this.play("horn", { side: side(v.x), rate: rate * { truck: 0.6, train: 0.42 }[v.kind] || rate * 1.05 });
       }
     }
 
@@ -367,37 +382,57 @@
       if (this.next < ctx.currentTime - 0.3) this.next = ctx.currentTime + 0.05;     // (the page was away)
       while (this.next < ctx.currentTime + 0.15) {
         if (this.music && !this.track) this.beat(this.step, this.next, sixteenth, rate, { riding, chased });
-        this.step = (this.step + 1) % 64;
+        this.step = (this.step + 1) % (BARS * 16);
         this.next += sixteenth;
       }
     }
 
     beat(step, when, long, rate, { riding, chased }) {
-      const [root, chord] = CHORDS[step >> 4], i = step % 16;
+      const bar = step >> 4, [root, chord] = CHORDS[bar % 4], i = step % 16;
       const at = Math.max(when, this.ctx.currentTime);
-      if (BASS[i] != null) this.note("sawtooth", hz(root + BASS[i] - 12) * rate, at, long * 1.6, { level: 0.2, cut: riding ? 900 : 420 });
-      if (i === 0) for (const n of chord) this.note("sawtooth", hz(n) * rate, at, long * 15, { level: 0.028, cut: 1100, attack: 0.15 });
+      if (BASS[i] != null) this.note("sawtooth", hz(root + BASS[i] - 12) * rate, at, long * 0.95, { level: 0.24, cut: riding ? 620 + 380 * (bar / BARS) : 300 });
+      if (i === 0) this.note("sawtooth", chord.map((n) => hz(n - 12) * rate), at, long * 15, { level: 0.022, cut: 900, attack: 0.15 });
       if (!riding) return;
-      if (i % 4 === 0) this.sample("kick", at, this.tune);
-      if (i % 8 === 4) this.sample("snare", at, this.tune);
-      if (i % 2 === 0 || chased) this.sample("hat", at, this.tune);
-      if (chased || step >= 32) {
-        const n = chord[ARP[step % 8]] + 12 + (chased && step % 4 === 3 ? 12 : 0);
-        this.note("square", hz(n) * rate, at, long * 0.9, { level: 0.035, cut: 2600 });
+      // the last bar builds up: no kick in its second half, a roll of snares, a rush of noise
+      const last = bar === BARS - 1, gone = last && i >= 8;
+      if (i % 4 === 0 && !gone) { this.sample("kick", at, this.tune); this.duck(at, long); }
+      if (i === 14 && bar % 4 === 1) this.sample("kick", at, this.tune);
+      if (i % 8 === 4 && !gone) { this.sample("snare", at, this.tune); this.sample("clap", at, this.tune); }
+      if (gone && (i % 2 === 0 || i >= 12)) this.sample("snare", at, this.tune);
+      if (bar % 8 === 7 && i === 0) this.sample("rise", at, this.tune);
+      if (i % 4 === 2) this.sample("open", at, this.tune);
+      else if (bar >= 2 || chased) this.sample("hat", at, this.tune);
+      // the acid line: its filter opens and closes over eight bars
+      if ((bar >= 4 || chased) && ACID[i] != null) {
+        const open = 0.5 - 0.5 * Math.cos(2 * Math.PI * step / 128);
+        this.note("sawtooth", hz(root + 12 + ACID[i]) * rate, at, long * (i % 4 === 3 ? 1.5 : 0.85), { level: i % 4 === 2 ? 0.1 : 0.075, cut: 380 + 2300 * open, q: 13 });
       }
+      // the stabs, two saws a little out of tune
+      if ((bar >= 8 || chased) && STABS[bar % 2].includes(i))
+        this.note("sawtooth", chord.flatMap((n) => [hz(n) * 0.994 * rate, hz(n) * 1.007 * rate]), at, long * 1.1, { level: 0.034, cut: 3200, q: 1 });
+      if (chased && bar % 4 >= 2) this.note("square", hz(chord[ARP[step % 8]] + 12) * rate, at, long * 0.6, { level: 0.028, cut: 3000 });
     }
 
-    note(type, frequency, at, seconds, { level, cut, attack = 0.005 }) {
-      const g = this.gain(this.tune, 0), f = this.filter("lowpass", cut, g, 2);
-      const o = this.ctx.createOscillator();
-      o.type = type; o.frequency.value = frequency;
-      o.connect(f);
+    // Everything but the drums dips under each kick and swells back: the pump.
+    duck(at, long) {
+      const g = this.pump.gain;
+      g.setValueAtTime(0.35, at);
+      g.setTargetAtTime(1, at + 0.02, long * 0.85);
+    }
+
+    note(type, frequency, at, seconds, { level, cut, attack = 0.005, q = 2 }) {
+      const g = this.gain(this.pump, 0), f = this.filter("lowpass", cut, g, q);
+      for (const one of [].concat(frequency)) {             // (a chord: several, through one filter)
+        const o = this.ctx.createOscillator();
+        o.type = type; o.frequency.value = one;
+        o.connect(f);
+        o.start(at); o.stop(at + seconds * 1.6);
+      }
       g.gain.setValueAtTime(0, at);
       g.gain.linearRampToValueAtTime(level, at + attack);
       g.gain.setTargetAtTime(0, at + Math.max(attack, seconds * 0.5), seconds * 0.2);
       f.frequency.setValueAtTime(cut * 1.8, at);
       f.frequency.setTargetAtTime(cut * 0.6, at, seconds * 0.4);
-      o.start(at); o.stop(at + seconds * 1.6);
     }
   }
 

@@ -22,6 +22,10 @@
   // Where the far side of the highway is the open ocean (the ocean drive): stretches of road.
   const ocean = (y) => Math.sin(y / 70 + 1.3) + 0.4 * Math.sin(y / 23 + 0.5) > 0.3;      // the car carrier's deck, world units up
 
+  // The letters over the way underground, five dots by five.
+  const LETTERS = { S: [" ####", "#", " ###", "    #", "####"], U: ["#   #", "#   #", "#   #", "#   #", " ###"], B: ["####", "#   #", "####", "#   #", "####"],
+    W: ["#   #", "#   #", "# # #", "## ##", "#   #"], A: [" ###", "#   #", "#####", "#   #", "#   #"], Y: ["#   #", " # #", "  #", "  #", "  #"],
+    E: ["#####", "#", "####", "#", "#####"], X: ["#   #", " # #", "  #", " # #", "#   #"], I: [" ###", "  #", "  #", "  #", " ###"], T: ["#####", "  #", "  #", "  #", "  #"] };
   const rgb = (name, k = 1) => (COSTUME[name] || [800, 800, 800]).map((c) => (c / 1000) * k);
   const GREEN = [0.25, 1.0, 0.55];
   const TAIL = [3.2, 0.12, 0.08], HEAD = [3.0, 2.9, 2.5];
@@ -129,7 +133,17 @@
       float dist = length(u_eye - v_pos);
       float across = v_grid.x, along = v_grid.y;
       vec3 c;
-      if (v_kind < 0.5) {
+      if (v_kind > 0.36 && v_kind < 0.5) {
+        // Underground: five tracks, rails shining over dark sleepers.
+        c = vec3(0.012, 0.013, 0.017);
+        if (across > 0.0 && across < u_lanes) {
+          float t = fract(across) - 0.5;
+          c += vec3(0.035, 0.03, 0.028) * step(0.5, fract(along / 0.9)) * step(abs(t), 0.36) * exp(-dist * 0.035);
+          float rail = at(across, floor(across) + 0.23, 1.8) + at(across, floor(across) + 0.77, 1.8);
+          float away = fract((along - u_time * 26.0) / 70.0) * 70.0 - 35.0;
+          c += vec3(0.5, 0.62, 0.72) * rail * (0.75 + 1.3 * exp(-away * away * 0.015));
+        }
+      } else if (v_kind < 0.5) {
         // The road: dark and wet, glowing edges, dashed lanes, a faint grid; a pulse runs down it.
         c = vec3(0.012, 0.02, 0.03);
         float grid = line(along, 2.0, 1.0) * 0.22 + line(across, 1.0, 1.0) * 0.06;
@@ -742,6 +756,7 @@
 
       // Build this frame's geometry.
       this.solid.clear(); this.shades.clear(); this.land.clear(); this.glows.clear(); this.points.clear();
+      this.indoors = !!(g.under_at && view !== "above" && (g.road || 0) === 0 && g.under_at(g.y));      // (walls all round: no need of the land)
       this.build_ground(g);
       if (!this.city.kept) this.build_city([0, 0, 0]);
       for (const v of g.vehicles) this.build_thing(g, v);
@@ -758,11 +773,13 @@
       this.build_bike(g, dt, paused);
       for (const j of g.jumpers || []) this.build_jumper(g, j, paused);
       this.build_effects(g);
-      this.build_rain(eye, dt * (g.time_scale ?? 1), paused);
+      if (!this.indoors) this.build_rain(eye, dt * (g.time_scale ?? 1), paused);
 
       // Draw: sky, ground, solids, city wire, then the glows and dots on top (added light).
-      const fog = [0.16, 0.03, 0.17];
-      const fogd = 0.0055;
+      const down = this.indoors ? 1 : 0;
+      this.deep = this.deep == null || !(dt > 0) ? this.deep ?? down : this.deep + (down - this.deep) * (1 - Math.exp(-dt * 2.5));
+      const fog = [0.16, 0.03, 0.17].map((c, i) => c + ([0.01, 0.035, 0.05][i] - c) * this.deep);
+      const fogd = 0.0055 + 0.006 * this.deep;
       this.post.begin();
       gl.clearColor(0, 0, 0, 1);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -933,7 +950,13 @@
       for (let y = y0; y < y1; y += 1) {
         A = B; B = line(y + 1);
         // the highway, and the bridge up above the river beside it
-        strip("road", -0.3, LANES + 0.6, 1, flat, main, -0.3, true);
+        const under = g.under_at && g.under_at(y + 0.5);
+        strip("road", -0.3, LANES + 0.6, 1, flat, under ? 0.42 : main, -0.3, true);
+        if (under) {
+          strip("left", -1.1, 0.8, 1, flat, 0.42, -1.1, true);
+          strip("right", LANES + 0.3, 0.8, 1, flat, 0.42, LANES + 0.3, true);
+          if (this.indoors) continue;
+        }
         if (y < from) continue;
         strip("bridge", span - 0.3, LANES + 0.6, 1, high, 0.3, -0.3);
         if (bare) continue;
@@ -953,6 +976,7 @@
       }      this.build_bridge(g, Math.max(y0, from), y1);
       this.build_raised(g, y0, y1, leg);
       if (!bare) this.build_tunnels(g, Math.max(y0, from), y1);
+      this.build_subway(g, Math.max(y0, from), y1);
       this.legz = null; this.r = null;
     }
     // Where the road is up on its overpass (just after turning onto one): a deck under it, glowing
@@ -982,6 +1006,127 @@
       }
       this.legz = keep;
       this.r = null;
+    }
+
+    // Underground: a hall over the tracks, tiled walls, stations, lamps; signals over each track (green:
+    // empty) and a light between its rails; where it begins and ends, a wide front with its name.
+    build_subway(g, y0, y1) {
+      const B = this.B, low = this.view === "above";
+      const free = g.unders && g.unders.length ? g.free_tracks() : [];
+      this.r = 0;
+      for (const u of g.unders || []) {
+        const a0 = Math.max(u.a, y0), a1 = Math.min(u.b, y1);
+        if (a1 <= a0) continue;
+        const late = STAGES[u.s].name !== "The subway";
+        const neon = late ? [2.4, 0.75, 0.12] : [0.2, 1.9, 2.3], tile = late ? [0.15, 0.09, 0.075] : [0.07, 0.12, 0.14];
+        const L0 = -1.1, L1 = LANES + 1.1;
+        const at_w = (lane, h, y) => this.P(g, lane, y, h, 0);
+        for (let y = Math.floor(a0 / 2) * 2; y < a1; y += 2) {
+          const ya = Math.max(y, u.a), yb = Math.min(y + 2, u.b);
+          if (yb <= ya) continue;
+          const station = ((y - u.a) % 130 + 130) % 130 > 92 && y > u.a + 30;
+          const k = (Math.floor(y / 2) % 2) ? 1 : 0.86;
+          const wall = (l0, h0, l1, h1, col, emit = ZERO) => {
+            const p0 = at_w(l0, h0, ya), p1 = at_w(l0, h0, yb), q0 = at_w(l1, h1, ya), q1 = at_w(l1, h1, yb);
+            B.tri(p0, p1, q1, col, emit); B.tri(p0, q1, q0, col, emit);
+          };
+          const tiles = scale(station ? [0.5, 0.52, 0.5] : tile, k), dark = scale([0.045, 0.05, 0.058], k);
+          B.gloss = station ? 0.5 : 0.3;
+          for (const l of [L0, L1]) {
+            const sd = l < 0 ? 1 : -1;
+            wall(l, 0, l, 0.6, dark);
+            if (low) { wall(l, 0.6, l, 0.68, ZERO, scale(neon, 0.6)); continue; }
+            wall(l, 0.6, l, 2.5, tiles, station ? [0.07, 0.075, 0.07] : ZERO);
+            wall(l, 2.5, l, 4.4, dark);
+            wall(l, 4.4, l + sd * 1.1, 5.5, dark);
+            wall(l + sd * 0.012, 2.5, l + sd * 0.012, station ? 2.85 : 2.58, ZERO, scale(neon, station ? 0.85 : 0.6));
+            wall(l + sd * 0.012, 0.6, l + sd * 0.012, 0.66, ZERO, scale(neon, 0.45));
+          }
+          if (!low) wall(0, 5.5, LANES, 5.5, scale(dark, 0.8));
+          B.gloss = 0;
+          const F = frame(this.P(g, LANES / 2, y + 1, 0, 0), this.forward(g, y + 1)), half = (L1 - L0) * LANE_W / 2;
+          if (!low && y % 8 === 0) {                                // ribs, and lamps between them
+            for (const sd of [-1, 1]) B.box(F, sd * (half - 0.08), 2.3, 0, 0.22, 4.4, 0.4, [0.06, 0.065, 0.075]);
+            B.box(F, 0, 5.4, 0, LANES * LANE_W, 0.2, 0.35, [0.06, 0.065, 0.075]);
+          } else if (!low && y % 8 === 4) for (const x of [-2.1, 2.1]) {
+            B.box(F, x, 5.36, 0, 0.14, 0.06, 1.7, ZERO, station ? [1.9, 1.9, 1.7] : [1.1, 1.25, 1.2]);
+          }
+          if (station && y % 10 === 0) for (const sd of [-1, 1]) {        // lit posters
+            const c = [[1.1, 0.25, 0.7], [0.2, 0.8, 1.1], [1.0, 0.7, 0.15]][Math.floor(y / 10) % 3];
+            B.box(F, sd * (half - 0.03), 1.55, 0, 0.04, 1.2, 1.1, [0.02, 0.02, 0.02], scale(c, 0.55));
+          }
+          if (y % 8 === 2) for (let l = 0; l < LANES; l++) {        // a light between the rails
+            const open = free.includes(l);
+            B.box(F, (l + 0.5 - LANES / 2) * LANE_W, 0.012, 0, 0.16, 0.014, open ? 0.75 : 0.3, ZERO, open ? [0.08, 1.7, 0.5] : [1.6, 0.1, 0.06]);
+          }
+          if (!low && y % 24 === 0) {                               // the signals
+            B.box(F, 0, 4.5, 0, LANES * LANE_W + 1.2, 0.09, 0.12, [0.12, 0.13, 0.15]);
+            for (let l = 0; l < LANES; l++) {
+              const x = (l + 0.5 - LANES / 2) * LANE_W, open = free.includes(l), c = open ? [0.15, 2.6, 0.8] : [2.9, 0.16, 0.1];
+              B.box(F, x, 4.2, 0, 0.36, 0.5, 0.12, [0.02, 0.02, 0.025]);
+              B.box(F, x, 4.2, -0.07, 0.24, 0.24, 0.03, ZERO, c);
+              this.dot(at(F, x, 4.2, -0.12), c, 0.6, 0.35);
+            }
+          }
+        }
+        for (const yy of [u.a, u.b]) {                              // the way in, and the way out
+          if (yy < y0 || yy > y1 || low) continue;
+          const way = yy === u.a ? 1 : -1;
+          const F = frame(this.P(g, LANES / 2, yy, 0, 0), scale(this.forward(g, yy), way)), half = (L1 - L0) * LANE_W / 2, stone = [0.075, 0.08, 0.095];
+          for (const sd of [-1, 1]) {
+            const far = sd * way > 0 ? 2.9 : 6;                     // (the bridge is on the right of the road)
+            B.box(F, sd * (half + far / 2), 3.9, 0.2, far, 8.2, 0.5, stone);
+            B.box(F, sd * (half + 0.04), 2.75, -0.08, 0.09, 5.5, 0.06, ZERO, neon);
+          }
+          B.box(F, 0, 6.8, 0.2, half * 2, 2.6, 0.5, stone);
+          B.box(F, 0, 5.5, -0.08, half * 2, 0.09, 0.06, ZERO, neon);
+          const text = way > 0 ? "SUBWAY" : "EXIT", px = 0.17, wide = text.length * 6 - 1;
+          [...text].forEach((ch, i) => LETTERS[ch].forEach((row, j) => [...row].forEach((bit, m) => {
+            if (bit === "#") B.box(F, (i * 6 + m - wide / 2 + 0.5) * px, 7.2 - j * px, -0.09, px * 0.86, px * 0.86, 0.05, ZERO, [2.2, 2.1, 1.5]);
+          })));
+        }
+      }
+      this.r = null;
+    }
+
+    // A train: its carriages one by one along the bend, lit windows, a band in its line's colour;
+    // with a ramp down at its back, if it has one, and lights along the roof.
+    build_train(g, v) {
+      const B = this.B, W = v.w * LANE_W, n = v.cars || 3, ramp = v.ramp ? C.BIG.ramp : 0, top = C.BIG.roof;
+      const line = [[0.15, 1.5, 1.9], [1.9, 0.35, 0.15], [1.7, 1.2, 0.1], [1.4, 0.2, 1.6], [0.25, 1.7, 0.45]][(v.line || 0) % 5];
+      const car = (v.h - ramp) / n, start = v.y - v.h / 2 + ramp, long = car * UNIT - 0.1;
+      const steel = [0.34, 0.36, 0.4], head = v.oncoming ? 0 : n - 1;
+      for (let i = 0; i < n; i++) {
+        const yc = start + (i + 0.5) * car;
+        if (this.range && (yc < this.range[0] - 4 || yc > this.range[1])) continue;
+        const base = this.P(g, v.x, yc), F = frame(base, this.forward(g, yc)), near = Math.abs(yc - g.y) < 60;
+        this.shadow(add(base, [0, 0.008, 0]), F, W * 1.25, long * 1.1, 0.8);
+        if (v.ramp && i === 0) this.truck_ramp(frame(at(F, 0, 0, -ramp * UNIT / 2), F.f), W, long + ramp * UNIT, false);
+        else if (v.ramp) for (const sd of [-1, 1]) B.box(F, sd * W * 0.5, top + 0.02, 0, 0.03, 0.04, long, ZERO, [0.3, 2.4, 2.8]);
+        B.box(F, 0, 0.13, 0, W * 0.8, 0.2, long * 0.94, [0.03, 0.03, 0.035]);                   // what is under the floor
+        B.gloss = 0.6;
+        B.box(F, 0, 0.75, 0, W, 1.08, long, steel);
+        B.box(F, 0, top - 0.045, 0, W * 0.94, 0.09, long * 0.99, scale(steel, 0.8));
+        B.gloss = 0;
+        B.box(F, 0, 0.45, 0, W * 1.012, 0.08, long, ZERO, scale(line, 0.75));
+        const lit = v.speed === 0 ? [0.3, 0.32, 0.3] : [0.95, 0.85, 0.55];
+        B.box(F, 0, 0.88, 0, W * 1.012, 0.34, long * 0.94, [0.02, 0.02, 0.02], scale(lit, 0.55));      // the windows
+        if (near) {
+          for (let p = 0; p <= 6; p++) B.box(F, 0, 0.88, (p / 6 - 0.5) * long * 0.94, W * 1.02, 0.36, p % 2 ? 0.1 : 0.2, steel);
+          for (const z of [-0.25, 0.25]) B.box(F, 0, 0.68, z * long, W * 1.022, 0.86, 0.03, [0.03, 0.03, 0.035]);                 // the doors
+        }
+        for (const [end, side] of [[0, -1], [n - 1, 1]]) {
+          if (i !== end) { B.box(F, 0, 0.7, side * long / 2, W * 0.7, 0.95, 0.14, [0.025, 0.025, 0.03]); continue; }
+          const z = side * (long / 2 + 0.012), front = i === head && (v.oncoming ? side < 0 : side > 0);
+          B.box(F, 0, 0.92, z, W * 0.82, 0.4, 0.03, [0.02, 0.03, 0.045], front ? [0.05, 0.07, 0.08] : scale(lit, 0.2));
+          B.box(F, 0, 1.2, z, W * 0.6, 0.09, 0.035, ZERO, scale(line, 1.1));                     // where it is going
+          for (const sd of [-1, 1]) {
+            B.box(F, sd * W * 0.34, 0.36, z, W * 0.18, 0.09, 0.035, ZERO, front ? HEAD : TAIL);
+            this.dot(at(F, sd * W * 0.34, 0.36, z + side * 0.06), front ? [1.6, 1.55, 1.35] : [2, 0.1, 0.05], front && v.oncoming ? 0.8 : 0.32, 0.55);
+          }
+          if (front) this.glow_quad(at(F, 0, 0.012, z + side * 4), F, W * 1.3, v.oncoming ? 9 : 5, [0.9, 0.9, 0.75], v.oncoming ? 0.3 : 0.12);
+        }
+      }
     }
 
     // Tunnels: a long tube over the highway, dark ribbed panels, neon rings and lines, lights going
@@ -1043,6 +1188,7 @@
       this.r = 0;
       const rail = [0.2, 1.6, 2.0], deck = [0.07, 0.08, 0.1];
       for (let y = Math.floor(y0 / 2) * 2; y < y1; y += 2) {
+        if (this.indoors && g.under_at(y)) continue;
         const Lg = this.legz || this.leg, slope = Lg ? Math.atan2(this.lift(Lg, y + 2) - this.lift(Lg, y), 2 * UNIT) : 0;
         const F = frame(this.P(g, span + LANES / 2, y + 1), this.forward(g, y + 1));
         const len = 2.05 * UNIT;
@@ -1092,6 +1238,7 @@
       if (v.y < -1e8) return;
       const on = this.legz || this.leg;
       if (this.r === 1 && on.lift && v.y < on.y + on.edge) return;      // (its bridge begins further on)
+      if (v.kind === "train") return this.build_train(g, v);
       const B = this.B;
       let L = v.h * UNIT;
       const Wd = v.w * LANE_W;
@@ -1849,8 +1996,8 @@
     };
     const pad = S;
     // Top left: the stage and how far to the exit.
-    if (touch) glow(`${g.spec.name.toUpperCase()}  ${g.stage + 1}/${STAGES.length}  ${g.road ? "bridge" : "highway"}`, pad, pad, "#7dffb2");
-    else glow(`MONA LISA OVERDRIVE · ${g.spec.name.toUpperCase()}   stage ${g.stage + 1}/${STAGES.length}   ${g.difficulty} (l)   ${g.road ? "on the bridge" : "highway"}`, pad, pad, "#7dffb2");
+    if (touch) glow(`${g.spec.name.toUpperCase()}  ${g.stage + 1}/${STAGES.length}  ${g.road ? "bridge" : g.under_at(g.y) ? "subway" : "highway"}`, pad, pad, "#7dffb2");
+    else glow(`MONA LISA OVERDRIVE · ${g.spec.name.toUpperCase()}   stage ${g.stage + 1}/${STAGES.length}   ${g.difficulty} (l)   ${g.road ? "on the bridge" : g.under_at(g.y) ? "underground" : "highway"}`, pad, pad, "#7dffb2");
     const leap = (g.vehicles || []).find((v) => v.kind === "leap" && !v.passed && (v.y - g.y) * (g.dir || 1) > 0 && (v.y - g.y) * (g.dir || 1) < 45);
     const liftr = (g.vehicles || []).find((v) => v.kind === "lift" && !v.passed && (v.y - g.y) * (g.dir || 1) > 0 && (v.y - g.y) * (g.dir || 1) < 50);
     if (liftr && g.state === "ride" && !g.lifting) {
@@ -1868,7 +2015,7 @@
     if (big && !leap && !liftr && g.state === "ride" && g.dir > 0 && !g.top && !g.carried) {
       ctx.font = `bold ${Math.round(S * 1.15)}px Menlo, Monaco, Consolas, monospace`;
       const way = big.x - g.x < -0.35 ? "⇠ " : big.x - g.x > 0.35 ? "⇢ " : "⇡ ";
-      glow(`${way}RAMP TRUCK: RIDE UP OVER IT`, w / 2, touch ? pad + S * 4.2 : h - S * 6.2, "#ffd35c", "center", 16);
+      glow(`${way}${big.kind === "train" ? "RAMP: RIDE ON ITS ROOF" : "RAMP TRUCK: RIDE UP OVER IT"}`, w / 2, touch ? pad + S * 4.2 : h - S * 6.2, "#ffd35c", "center", 16);
     }
     const bw = Math.min(w * 0.3, 360), by = pad + S * 1.6;
     ctx.strokeStyle = "rgba(125,255,178,0.6)"; ctx.lineWidth = 1;
@@ -1931,7 +2078,7 @@
     if (g.state === "intro" || g.stage_banner > 0) {
       if (g.stage === 0) lines.push(["M O N A   L I S A   O V E R D R I V E", 1.9]);
       lines.push([`STAGE ${g.stage + 1}: ${g.spec.name.toUpperCase()}`, 1.3]);
-      lines.push([g.stage === 0 ? "Get the package to the exit." : g.stage === 1 ? "More of them now." : "Oncoming traffic on the left. Stay sharp.", 1]);
+      lines.push([g.spec.blurb, 1]);
       if (g.stage === 0) lines.push([`difficulty: ${g.difficulty.toUpperCase()}` + (touch ? "" : "   (l changes it)"), 0.9]);
       if (touch && g.stage === 0) lines.push([(touch === "tilt" ? "tilt: steer" : "drag sideways: steer") + "    drag up, down: speed", 1]);
     }
@@ -2035,7 +2182,7 @@
     }
 
     // (somebody's first three rides begin more gently)
-    new_game() { return new Chase({ stage: 0, difficulty: this.difficulty, gentle: this.rides < 3 }); }
+    new_game() { return new Chase({ stage: this.from || 0, difficulty: this.difficulty, gentle: this.rides < 3 }); }
 
     restart() {
       this.game = this.new_game();

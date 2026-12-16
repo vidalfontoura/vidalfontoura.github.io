@@ -30,15 +30,15 @@
 <canvas id="world"></canvas>
 <canvas id="hud"></canvas>
 <div id="oops" hidden></div>
-<script src="js/py.js?v=202612161448"></script>
-<script src="js/colours.js?v=202612161448"></script>
-<script src="js/sound.js?v=202612161448"></script>
-<script src="js/chase.js?v=202612161448"></script>
-<script src="js/gl.js?v=202612161448"></script>
-<script src="js/chasesound.js?v=202612161448"></script>
-<script src="js/touch.js?v=202612161448"></script>
-<script src="js/chase3d.js?v=202612161448"></script>
-<script src="js/cars3d.js?v=202612161448"></script>  <!-- (more detailed cars: overrides the car models) -->
+<script src="js/py.js?v=202612161513"></script>
+<script src="js/colours.js?v=202612161513"></script>
+<script src="js/sound.js?v=202612161513"></script>
+<script src="js/chase.js?v=202612161513"></script>
+<script src="js/gl.js?v=202612161513"></script>
+<script src="js/chasesound.js?v=202612161513"></script>
+<script src="js/touch.js?v=202612161513"></script>
+<script src="js/chase3d.js?v=202612161513"></script>
+<script src="js/cars3d.js?v=202612161513"></script>  <!-- (more detailed cars: overrides the car models) -->
 <script>
   try {
     const q = new URLSearchParams(location.search);
@@ -46,6 +46,7 @@
       { behind: !q.has("above"), view: q.has("first") ? "first" : q.has("above") ? "above" : null, sound: q.has("sound") ? q.get("sound") !== "off" : null, music: q.has("music") ? q.get("music") !== "off" : null, volume: q.get("volume") ? Number(q.get("volume")) : undefined,
         difficulty: q.has("easy") ? "easy" : q.has("hard") ? "hard" : q.has("normal") ? "normal" : null });
     window.app = app;
+    if (q.get("stage")) { app.from = Math.max(0, Math.min(MR.chase.STAGES.length, Number(q.get("stage")) || 1) - 1); app.restart(); }      // (?stage=2: practice from there)
     if (q.get("seed")) app.game = new MR.chase.Chase({ seed: Number(q.get("seed")), difficulty: app.difficulty });   // (repeatable runs)
     // (for screenshots: ?steps=N runs the game on N frames first, ?go presses ↑ to ride off)
     if (q.has("go")) app.game.command("faster");
@@ -86,8 +87,8 @@
     throw e;
   }
 </script>
-<script src="js/welcome.js?v=202612161448"></script>
-<script src="js/stats.js?v=202612161448"></script>
-<script src="js/scores.js?v=202612161448"></script>
+<script src="js/welcome.js?v=202612161513"></script>
+<script src="js/stats.js?v=202612161513"></script>
+<script src="js/scores.js?v=202612161513"></script>
 </body>
 </html>
