@@ -628,6 +628,7 @@
       this.dots = shader(gl, DOT_VS, DOT_FS);
       this.solid = new Batch(gl, this.lit, [["a_pos", 3], ["a_nrm", 3], ["a_col", 3], ["a_emit", 3], ["a_box", 3], ["a_mat", 1]]);
       this.city = new Batch(gl, this.lit, [["a_pos", 3], ["a_nrm", 3], ["a_col", 3], ["a_emit", 3], ["a_box", 3], ["a_mat", 1]]);
+      this.wires = new Batch(gl, this.lit, this.city.layout);      // (wire things that move: the ghosts)
       this.land = new Batch(gl, this.ground, [["a_pos", 3], ["a_grid", 2], ["a_kind", 1]]);
       this.glows = new Batch(gl, this.glow, [["a_pos", 3], ["a_col", 4]]);
       this.shades = new Batch(gl, this.shade, [["a_pos", 3], ["a_col", 4]]);
@@ -874,7 +875,7 @@
 
       // Build this frame's geometry.
       this.standing.length = 0;
-      this.solid.clear(); this.shades.clear(); this.land.clear(); this.glows.clear(); this.points.clear();
+      this.solid.clear(); this.shades.clear(); this.land.clear(); this.glows.clear(); this.points.clear(); this.wires.clear();
       this.indoors = !!(g.under_at && view !== "above" && (g.road || 0) === 0 && g.under_at(g.y));      // (walls all round: no need of the land)
       this.build_ground(g);
       if (!this.city.kept && !moon) this.build_city([0, 0, 0]);      // (the moon has none, and does not draw it)
@@ -967,6 +968,7 @@
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE);
       gl.depthMask(false);
+      this.wires.draw();
       // (built once, round the origin: it goes along with the camera, across but not up)
       const far = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, eye[0], 0, eye[2], 1]);
       gl.uniformMatrix4fv(this.lit.u.u_vp, false, m4.mul(vp, far));
@@ -1520,7 +1522,7 @@
       const fade = Math.min(1, (v.life ?? 1) / 1.5) * (0.75 + 0.25 * Math.sin(g.t * 23 + v.y));
       const warn = (v.state === "warn" || v.state === "ram") && Math.floor(g.t * 12) % 2;
       const col = scale(warn ? [3.0, 1.2, 1.2] : [1.5, 2.2, 3.0], fade);
-      const C2 = new Builder(this.city);
+      const C2 = new Builder(this.wires);
       C2.box(F, 0, 0.24, 0, W, 0.26, L, ZERO, col, true);
       C2.box(F, 0, 0.45, -L * 0.05, W * 0.8, 0.16, L * 0.45, ZERO, col, true);
       for (const zz of [L * 0.31, -L * 0.31]) for (const sd of [-1, 1]) C2.box(F, sd * (W / 2 - 0.04), 0.13, zz, 0.06, 0.24, 0.24, ZERO, scale(col, 0.7), true);
