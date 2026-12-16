@@ -1,0 +1,186 @@
+"use strict";
+// Playing the chase on a phone: drag a thumb to steer, buttons for the rest, and a request to turn
+// the phone on its side. Nothing here shows or runs until there is a touch screen to use.
+(function () {
+  // A finger on the road, turned into steering: every SIDE pixels across is one nudge (half a lane),
+  // every UP pixels up or down a step of speed. The anchor follows, so a drag can go on and back.
+  const SIDE = 26, UP = 46, TAP = 12, TAP_TIME = 350;
+  class Drag {
+    constructor(x, y, t = 0) { this.x = this.x0 = x; this.y = this.y0 = y; this.t = t; this.used = false; }
+    // The finger is at (x, y): the commands that makes.
+    move(x, y) {
+      const out = [];
+      while (Math.abs(x - this.x) >= SIDE) { const d = Math.sign(x - this.x); out.push(d < 0 ? "left" : "right"); this.x += d * SIDE; this.y = y; }
+      while (Math.abs(y - this.y) >= UP) { const d = Math.sign(y - this.y); out.push(d < 0 ? "faster" : "slower"); this.y += d * UP; this.x = x; }
+      if (out.length) this.used = true;
+      return out;
+    }
+    // Lifted at (x, y): was it only a tap?
+    tap(x, y, t = 0) { return !this.used && t - this.t < TAP_TIME && Math.hypot(x - this.x0, y - this.y0) < TAP; }
+  }
+
+  // What the messages say where they name a key.
+  const WORDS = [["↑ TO RIDE OFF THE CARRIER", "TAP TO RIDE OFF THE CARRIER"], [": z / x TO KICK!", ": KICK IT OFF!"], [" (SPACE)", ""]];
+  const words = (text) => WORDS.reduce((s, [a, b]) => s.replace(a, b), text);
+
+  const CSS = `
+    #touch { position: fixed; inset: 0; pointer-events: none; font: bold 11px Menlo, Consolas, monospace; -webkit-user-select: none; user-select: none; }
+    #touch button { pointer-events: auto; touch-action: none; margin: 0; padding: 0; font: inherit; color: #d6ffe6; background: rgba(5,20,16,.45);
+      border: 1.5px solid rgba(125,255,178,.55); border-radius: 12px; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+    #touch button.down { background: rgba(125,255,178,.5); color: #001a0e; }
+    #touch button.out { opacity: .35; }
+    #touch button.hot { border-color: #ffd35c; color: #ffd35c; box-shadow: 0 0 14px rgba(255,211,92,.8); }
+    #touch button[hidden] { display: none; }
+    #touch .play { position: absolute; right: 10px; bottom: 10px; display: grid; grid-template-columns: repeat(4, 56px); grid-auto-rows: 52px; gap: 7px; }
+    #touch .menu { position: absolute; left: 12px; top: 54px; display: flex; gap: 6px; }
+    #touch .menu button { width: 50px; height: 34px; font-size: 10px; border-radius: 9px; }
+    #turn { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px; text-align: center;
+      padding: 24px; background: #020806; color: #7dffb2; font: bold 20px/1.5 Menlo, Consolas, monospace; text-shadow: 0 0 14px #3dff9a; touch-action: none; }
+    #turn[hidden] { display: none; }
+    #turn i { width: 64px; height: 112px; border: 4px solid #7dffb2; border-radius: 14px; box-shadow: 0 0 24px #3dff9a, inset 0 0 18px rgba(61,255,154,.35); animation: turn 2.4s ease-in-out infinite; }
+    #turn small { font-size: 13px; font-weight: normal; color: #b9ffd6; max-width: 22em; }
+    @keyframes turn { 0%, 25% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }`;
+
+  // [name, the key it presses, its label]; in the order of the grid, four across
+  const PLAY = [["turn", "u", "U-TURN"], ["bomb", "b", "BOMB"], ["oil", "o", "OIL"], ["emp", "e", "EMP"],
+                ["kick_left", "z", "⇠ KICK"], ["kick_right", "x", "KICK ⇢"], ["fire", "f", "FIRE"], ["slow", " ", "SLOW"]];
+  const MENU = [["pause", "p", "PAUSE"], ["view", "v", "VIEW"], ["sound", "n", "SOUND"], ["music", "m", "MUSIC"], ["level", "l", "LEVEL"]];
+
+  class Touch {
+    constructor(app) {
+      this.app = app;
+      this.on = false;                       // a touch screen is in use
+      this.drags = new Map();
+      this.ended = 0;
+      if (window.matchMedia && matchMedia("(pointer: coarse)").matches) this.start();
+      else window.addEventListener("touchstart", () => this.start(), { once: true, passive: true });   // (a laptop with a touch screen)
+    }
+
+    start() {
+      if (this.on) return;
+      this.on = true;
+      const style = document.createElement("style");
+      style.textContent = CSS;
+      document.head.append(style);
+      this.root = document.createElement("div");
+      this.root.id = "touch";
+      this.buttons = {};
+      for (const [cls, list] of [["menu", MENU], ["play", PLAY]]) {
+        const box = document.createElement("div");
+        box.className = cls;
+        for (const [name, key, label] of list) box.append(this.button(name, key, label));
+        this.root.append(box);
+      }
+      this.play = this.root.querySelector(".play");
+      this.turn = document.createElement("div");
+      this.turn.id = "turn";
+      this.turn.hidden = true;
+      // (Android can be turned from here even with its rotation locked; an iPhone cannot)
+      const can = !!(document.documentElement.requestFullscreen && screen.orientation && screen.orientation.lock);
+      this.turn.innerHTML = "<i></i><div>TURN YOUR PHONE SIDEWAYS</div><small>" +
+        (can ? "or tap here, and the game turns itself" : "Nothing happens? Switch off the rotation lock in Control Center.") + "</small>";
+      this.turn.addEventListener("click", () => this.wide());
+      document.body.append(this.root, this.turn);
+
+      const road = this.app.overlay;
+      road.style.touchAction = "none";
+      road.addEventListener("pointerdown", (e) => {
+        if (e.pointerType === "mouse") return;
+        this.drags.set(e.pointerId, new Drag(e.clientX, e.clientY, e.timeStamp));
+        try { road.setPointerCapture(e.pointerId); } catch (err) { /* (already lifted) */ }
+      });
+      road.addEventListener("pointermove", (e) => {
+        const d = this.drags.get(e.pointerId);
+        if (!d) return;
+        for (const c of d.move(e.clientX, e.clientY)) {
+          if (c === "faster" && this.app.game.carried) continue;      // (that takes a tap)
+          if (!this.app.paused) this.app.game.command(c);
+        }
+      });
+      road.addEventListener("pointerup", (e) => {
+        const d = this.drags.get(e.pointerId);
+        this.drags.delete(e.pointerId);
+        if (d && d.tap(e.clientX, e.clientY, e.timeStamp)) this.tapped();
+      });
+      road.addEventListener("pointercancel", (e) => this.drags.delete(e.pointerId));
+      // (a browser lets the sound start when a finger lifts, not when it lands)
+      window.addEventListener("pointerup", () => { if (!this.app.paused && !this.app.held) this.app.sounds.wake(); });
+      for (const name of ["contextmenu", "gesturestart", "dblclick"]) document.addEventListener(name, (e) => e.preventDefault());
+      document.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
+      const look = () => this.look();
+      window.addEventListener("resize", look);
+      window.addEventListener("orientationchange", look);
+      this.look();
+    }
+
+    press(key) { this.app.key({ key, preventDefault() {} }); }
+
+    button(name, key, label) {
+      const b = document.createElement("button");
+      b.type = "button"; b.tabIndex = -1; b.textContent = label; b.dataset.name = name;
+      b.addEventListener("pointerdown", (e) => { e.preventDefault(); b.classList.add("down"); this.press(key); });
+      for (const up of ["pointerup", "pointercancel", "pointerleave"]) b.addEventListener(up, () => b.classList.remove("down"));
+      this.buttons[name] = b;
+      return b;
+    }
+
+    // A tap on the road: ride off, go on, ride again.
+    tapped() {
+      const { app } = this, g = app.game;
+      this.wide();
+      if (app.paused) this.press("p");
+      else if (["wipeout", "delivered"].includes(g.state)) { if (performance.now() - this.ended > 900) app.restart(); }
+      else if (g.carried) this.press("ArrowUp");
+    }
+
+    // The whole screen, sideways, where the browser allows it.
+    wide() {
+      const el = document.documentElement;
+      if (document.fullscreenElement || !el.requestFullscreen) return;
+      Promise.resolve(el.requestFullscreen({ navigationUI: "hide" })).then(() => screen.orientation.lock("landscape")).catch(() => {});
+    }
+
+    // Upright? Then ask for the phone to be turned, and hold the game meanwhile.
+    look() {
+      const up = window.innerHeight > window.innerWidth, { app } = this;
+      if (up === !!app.held) return;
+      app.held = up;
+      this.turn.hidden = !up;
+      this.root.hidden = up;
+      this.drags.clear();
+      if (up) app.sounds.rest();
+      else {
+        app.last = null;
+        const g = app.game;
+        if (g.state === "ride" && !g.carried) app.paused = true;       // (in mid-ride: go on with a tap)
+        else if (!app.paused && app.sounds.ctx) app.sounds.wake();
+      }
+    }
+
+    // Each frame: what the buttons show.
+    update() {
+      if (!this.on) return;
+      const { app, buttons: b } = this, g = app.game;
+      const over = ["wipeout", "delivered"].includes(g.state);
+      if (!over) this.ended = performance.now();
+      const set = (name, { label, out = false, hot = false, hidden = false }) => {
+        const el = b[name], now = `${label}|${out}|${hot}|${hidden}`;
+        if (el.shows === now) return;
+        el.shows = now;
+        if (label) el.textContent = label;
+        el.classList.toggle("out", out); el.classList.toggle("hot", hot); el.hidden = hidden;
+      };
+      this.play.style.display = g.state === "ride" && !g.carried && !app.paused ? "" : "none";
+      for (const k of ["bomb", "oil", "emp"]) set(k, { label: `${k.toUpperCase()} ${g.ammo[k]}`, out: !g.ammo[k] });
+      const boarded = g.jumpers.some((j) => j.state === "board");
+      set("kick_left", { hot: boarded }); set("kick_right", { hot: boarded });
+      set("fire", { out: !g.slowing, hot: !!g.slowing });
+      set("slow", { hot: !!g.slowing, out: g.focus <= 0.03 });
+      set("pause", { label: app.paused ? "GO ON" : "PAUSE", hot: app.paused });
+      set("sound", { out: !app.sounds.on }); set("music", { out: !app.sounds.music });
+      set("level", { hidden: !(over || g.carried || g.state === "intro") });
+    }
+  }
+
+  MR.touch = { Drag, Touch, words, SIDE, UP };
+})();

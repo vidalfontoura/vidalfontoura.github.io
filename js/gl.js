@@ -108,7 +108,8 @@
       const gl = this.gl;
       gl.bindVertexArray(this.vao);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
-      gl.bufferData(gl.ARRAY_BUFFER, this.data.subarray(0, this.n * this.stride), gl.STREAM_DRAW);
+      // (kept: the same as last time, so it is there already)
+      if (!this.kept) gl.bufferData(gl.ARRAY_BUFFER, this.data.subarray(0, this.n * this.stride), gl.STREAM_DRAW);
       gl.drawArrays(this.mode, 0, this.n);
       gl.bindVertexArray(null);
     }
@@ -204,7 +205,8 @@
   class Post {
     constructor(gl) {
       this.gl = gl;
-      this.float = !!gl.getExtension("EXT_color_buffer_float");
+      this.float = !!(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float"));
+      this.samples = 4;
       gl.getExtension("OES_texture_float_linear");
       this.bright = shader(gl, QUAD_VS, BRIGHT_FS);
       this.blur = shader(gl, QUAD_VS, BLUR_FS);
@@ -227,7 +229,7 @@
       const gl = this.gl;
       for (const t of [this.msaa, this.scene, ...(this.levels || []).flat()]) free(gl, t);
       this.w = w; this.h = h;
-      const samples = Math.min(4, gl.getParameter(gl.MAX_SAMPLES));
+      const samples = Math.min(this.samples, gl.getParameter(gl.MAX_SAMPLES));
       this.msaa = target(gl, w, h, { float: this.float, depth: true, samples });
       this.scene = target(gl, w, h, { float: this.float });
       this.levels = [2, 4, 8].map((k) => {

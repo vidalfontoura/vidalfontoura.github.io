@@ -654,8 +654,8 @@
       this.view = view;
       behind = view !== "above";
       const gl = this.gl, canvas = this.canvas;
-      const ratio = Math.min(2, window.devicePixelRatio || 1);
-      const W = Math.round(canvas.clientWidth * ratio), H = Math.round(canvas.clientHeight * ratio);
+      const ratio = Math.min(this.sharpness ?? 2, window.devicePixelRatio || 1);
+      const W = Math.max(8, Math.round(canvas.clientWidth * ratio)), H = Math.max(8, Math.round(canvas.clientHeight * ratio));
       if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
       this.post.resize(W, H);
       if (!paused) this.time += dt;
@@ -732,9 +732,9 @@
       this.vp = vp;
 
       // Build this frame's geometry.
-      this.solid.clear(); this.shades.clear(); this.land.clear(); this.glows.clear(); this.points.clear(); this.city.clear();
+      this.solid.clear(); this.shades.clear(); this.land.clear(); this.glows.clear(); this.points.clear();
       this.build_ground(g);
-      this.build_city(eye);
+      if (!this.city.kept) this.build_city([0, 0, 0]);
       for (const v of g.vehicles) this.build_thing(g, v);
       this.r = 1 - (g.road || 0);
       for (const v of g.others || []) this.build_thing(g, v);
@@ -811,7 +811,12 @@
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE);
       gl.depthMask(false);
+      // (built once, round the origin: it goes along with the camera, across but not up)
+      const far = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, eye[0], 0, eye[2], 1]);
+      gl.uniformMatrix4fv(this.lit.u.u_vp, false, m4.mul(vp, far));
+      gl.uniform3fv(this.lit.u.u_eye, [0, eye[1], 0]);
       this.city.draw();
+      this.city.kept = true;
 
       gl.useProgram(this.glow.p);
       gl.uniformMatrix4fv(this.glow.u.u_vp, false, vp);
@@ -862,56 +867,67 @@
     build_world(g, leg, y0, y1, { crossings = [], other = false, bare = false } = {}) {
       const L = this.land;
       const span = SPAN(), t = this.time, main = other ? 0.1 : 0;
-      const quad = (a, b, c, d) => { for (const v of [a, b, c, a, c, d]) L.vertex(...v); };
       this.legz = leg; this.r = 0;
       const from = leg.lift ? leg.y + leg.edge : -Infinity;      // (its own land starts here)
-      const pt = (x, yy, h, across, kind) => {             // (only the roads rise onto an overpass, not the land)
-        this.nolift = kind >= 1;
-        const p = this.P(g, x, yy, h);
-        this.nolift = false;
-        return [...p, across, yy, kind];
-      };
       const wave = (x, yy) => -0.35 + 0.06 * Math.sin(yy * 0.9 + x * 0.7 + t * 2.1) + 0.04 * Math.sin(yy * 0.37 - x * 1.3 + t * 1.3);
       y0 = Math.floor(y0);
+      // Everything at one y is on one straight line across the world: where it starts (lane 0), and
+      // how high the road is there (only the roads rise onto an overpass, not the land).
+      const line = (yy) => {
+        this.nolift = true;
+        const p = this.P(g, 0, yy, 0);
+        this.nolift = false;
+        return { y: yy, x: p[0], z: p[2], up: this.lift(leg, yy) };
+      };
+      const rx = leg.r[0] * LANE_W, rz = leg.r[2] * LANE_W;
+      let A, B;                                                 // the lines at this y and the next
+      // A strip of n squares, each `wide` lanes across, from lane x0; its heights are kept from one y
+      // to the next, as each line is drawn twice. grid: what x0 is on the shader's grid.
+      const strips = {};
+      const strip = (name, x0, wide, n, height, kind, grid = x0, roads = false) => {
+        const row = (l) => {
+          const hs = new Float32Array(n + 1);
+          for (let i = 0; i <= n; i++) hs[i] = height(x0 + i * wide, l.y);
+          return hs;
+        };
+        const was = strips[name];
+        const ha = was && was.y === A.y && was.hs.length === n + 1 ? was.hs : row(A), hb = row(B);
+        strips[name] = { y: B.y, hs: hb };
+        let o = L.room(n * 6);
+        const d = L.data, ua = roads ? A.up : 0, ub = roads ? B.up : 0;
+        const put = (l, i, h) => {
+          const x = x0 + i * wide;
+          d[o++] = l.x + rx * x; d[o++] = h; d[o++] = l.z + rz * x; d[o++] = grid + i * wide; d[o++] = l.y; d[o++] = kind;
+        };
+        for (let i = 0; i < n; i++) {
+          const a = ha[i] + ua, b = ha[i + 1] + ua, c = hb[i + 1] + ub, e = hb[i] + ub;
+          put(A, i, a); put(A, i + 1, b); put(B, i + 1, c); put(A, i, a); put(B, i + 1, c); put(B, i, e);
+        }
+      };
+      const flat = () => 0, high = () => BRIDGE_H, low = () => -0.35;
+      const land = (x, yy) => hill(x, yy), bank = (x, yy) => hill(x - span, yy);
+      B = line(y0);
       for (let y = y0; y < y1; y += 1) {
-        const ya = y, yb = y + 1;
+        A = B; B = line(y + 1);
         // the highway, and the bridge up above the river beside it
-        quad(pt(-0.3, ya, 0, -0.3, main), pt(LANES + 0.3, ya, 0, LANES + 0.3, main), pt(LANES + 0.3, yb, 0, LANES + 0.3, main), pt(-0.3, yb, 0, -0.3, main));
+        strip("road", -0.3, LANES + 0.6, 1, flat, main, -0.3, true);
         if (y < from) continue;
-        quad(pt(span - 0.3, ya, BRIDGE_H, -0.3, 0.3), pt(span + LANES + 0.3, ya, BRIDGE_H, LANES + 0.3, 0.3),
-             pt(span + LANES + 0.3, yb, BRIDGE_H, LANES + 0.3, 0.3), pt(span - 0.3, yb, BRIDGE_H, -0.3, 0.3));
+        strip("bridge", span - 0.3, LANES + 0.6, 1, high, 0.3, -0.3);
         if (bare) continue;
         // the river: from the highway's edge, under the bridge, to the far bank
-        for (let x = LANES + 0.3; x < span + LANES + 0.3; x += 1) {
-          const xb = Math.min(x + 1, span + LANES + 0.3);
-          quad(pt(x, ya, wave(x, ya), x, 2), pt(xb, ya, wave(xb, ya), xb, 2), pt(xb, yb, wave(xb, yb), xb, 2), pt(x, yb, wave(x, yb), x, 2));
-        }
+        strip("river", LANES + 0.3, 1, span, wave, 2);
         // beyond the bridge, the hills
-        for (let k = 0; k < LAND; k++) {
-          const xa = span + LANES + 0.3 + k, xb = xa + 1;
-          const p = (x, yy) => pt(x, yy, hill(x - span, yy), x, 1);
-          quad(p(xa, ya), p(xb, ya), p(xb, yb), p(xa, yb));
-        }
+        strip("bank", span + LANES + 0.3, 1, LAND, bank, 1);
         // the far side of the highway: hills, or the open ocean all the way to the horizon
         if (ocean(y)) {
-          quad(pt(-0.3, ya, -0.05, -0.3, 1), pt(-1.2, ya, -0.3, -1.2, 1), pt(-1.2, yb, -0.3, -1.2, 1), pt(-0.3, yb, -0.05, -0.3, 1));   // a strip of shore
+          strip("shore", -0.3, -0.9, 1, (x) => (x > -1 ? -0.05 : -0.3), 1);
           // (a road turning off this way has land of its own there: the ocean stops short of it)
-          const off = crossings.some((o) => o.side < 0 && Math.abs(y - o.y) < 50), wide = off ? LAND / 2 : LAND;
-          for (let k = 0; k < wide; k++) {
-            const xa = -1.2 - k * 2, xb = xa - 2;
-            quad(pt(xa, ya, wave(xa, ya), xa, 3), pt(xb, ya, wave(xb, ya), xb, 3), pt(xb, yb, wave(xb, yb), xb, 3), pt(xa, yb, wave(xa, yb), xa, 3));
-          }
+          const off = crossings.some((o) => o.side < 0 && Math.abs(y - o.y) < 50);
+          strip("ocean", -1.2, -2, off ? LAND / 2 : LAND, wave, 3);
           const xa = -1.2 - LAND * 2;
-          if (!off) quad(pt(xa, ya, -0.35, xa, 3), pt(-260, ya, -0.35, -260, 3), pt(-260, yb, -0.35, -260, 3), pt(xa, yb, -0.35, xa, 3));
-        } else {
-          for (let k = 0; k < LAND; k++) {
-            const xa = -0.3 - k, xb = xa - 1;
-            const p = (x, yy) => pt(x, yy, hill(x, yy), x, 1);
-            quad(p(xa, ya), p(xb, ya), p(xb, yb), p(xa, yb));
-          }
-        }
-      }
-      this.build_bridge(g, Math.max(y0, from), y1);
+          if (!off) strip("far", xa, -260 - xa, 1, low, 3);
+        } else strip("land", -0.3, -1, LAND, land, 1);
+      }      this.build_bridge(g, Math.max(y0, from), y1);
       this.build_raised(g, y0, y1, leg);
       if (!bare) this.build_tunnels(g, Math.max(y0, from), y1);
       this.legz = null; this.r = null;
@@ -1792,42 +1808,45 @@
                            ghost: ["#9fd4ff", "rgba(159,212,255,0.4)"] };
   const LOOK_BACK = 30;     // road units behind the bike that a chaser shows up at the screen's bottom edge
 
-  function hud(ctx, g, { paused, w, h, sound, project }) {
+  function hud(ctx, g, { paused, w, h, sound, project, touch = false }) {
     ctx.clearRect(0, 0, w, h);
     const S = Math.max(11, Math.min(18, Math.round(w / 95)));
     ctx.font = `bold ${S}px Menlo, Monaco, Consolas, monospace`;
     ctx.textBaseline = "top";
     const glow = (text, x, y, col, align = "left", blur = 10) => {
       ctx.textAlign = align;
-      ctx.shadowColor = col; ctx.shadowBlur = blur;
+      ctx.shadowColor = col; ctx.shadowBlur = touch ? 0 : blur;         // (the blur is slow on a phone)
       ctx.fillStyle = col;
       ctx.fillText(text, x, y);
       ctx.shadowBlur = 0;
     };
     const pad = S;
     // Top left: the stage and how far to the exit.
-    glow(`MONA LISA OVERDRIVE · ${g.spec.name.toUpperCase()}   stage ${g.stage + 1}/${STAGES.length}   ${g.difficulty} (l)   ${g.road ? "on the bridge" : "highway"}`, pad, pad, "#7dffb2");
+    if (touch) glow(`${g.spec.name.toUpperCase()}  ${g.stage + 1}/${STAGES.length}  ${g.road ? "bridge" : "highway"}`, pad, pad, "#7dffb2");
+    else glow(`MONA LISA OVERDRIVE · ${g.spec.name.toUpperCase()}   stage ${g.stage + 1}/${STAGES.length}   ${g.difficulty} (l)   ${g.road ? "on the bridge" : "highway"}`, pad, pad, "#7dffb2");
     const leap = (g.vehicles || []).find((v) => v.kind === "leap" && !v.passed && (v.y - g.y) * (g.dir || 1) > 0 && (v.y - g.y) * (g.dir || 1) < 45);
     const liftr = (g.vehicles || []).find((v) => v.kind === "lift" && !v.passed && (v.y - g.y) * (g.dir || 1) > 0 && (v.y - g.y) * (g.dir || 1) < 50);
     if (liftr && g.state === "ride" && !g.lifting) {
       ctx.font = `bold ${Math.round(S * 1.15)}px Menlo, Monaco, Consolas, monospace`;
-      glow(`OVERPASS: TAKE THE RAMP IN THE MIDDLE LANE ${liftr.over && liftr.over.side < 0 ? "⇡⇠ (it turns left)" : "⇡⇢ (it turns right)"}`, w / 2, h - S * 7.6, "#ff7df2", "center", 16);
+      if (touch) glow(`RAMP IN THE MIDDLE LANE ${liftr.over && liftr.over.side < 0 ? "⇡⇠" : "⇡⇢"}`, w / 2, pad + S * 4.2, "#ff7df2", "center", 16);
+      else glow(`OVERPASS: TAKE THE RAMP IN THE MIDDLE LANE ${liftr.over && liftr.over.side < 0 ? "⇡⇠ (it turns left)" : "⇡⇢ (it turns right)"}`, w / 2, h - S * 7.6, "#ff7df2", "center", 16);
     }
     if (leap && g.state === "ride" && !g.cross) {
       ctx.font = `bold ${Math.round(S * 1.15)}px Menlo, Monaco, Consolas, monospace`;
-      glow(g.road ? "⇠ JUMP DOWN TO THE HIGHWAY  (ramp, far left lane)" : "JUMP UP ONTO THE BRIDGE ⇢  (ramp, far right lane)",
+      if (touch) glow(g.road ? "⇠ HIGHWAY RAMP: FAR LEFT" : "BRIDGE RAMP: FAR RIGHT ⇢", w / 2, pad + S * (liftr ? 5.8 : 4.2), "#7ff6ff", "center", 16);
+      else glow(g.road ? "⇠ JUMP DOWN TO THE HIGHWAY  (ramp, far left lane)" : "JUMP UP ONTO THE BRIDGE ⇢  (ramp, far right lane)",
            w / 2, h - S * 6.2, "#7ff6ff", "center", 16);
     }
     const big = (g.vehicles || []).find((v) => v.ramp && !v.passed && !v.wrecked && v.y - v.h / 2 - g.y > 0 && v.y - v.h / 2 - g.y < 30);
     if (big && !leap && !liftr && g.state === "ride" && g.dir > 0 && !g.top && !g.carried) {
       ctx.font = `bold ${Math.round(S * 1.15)}px Menlo, Monaco, Consolas, monospace`;
       const way = big.x - g.x < -0.35 ? "⇠ " : big.x - g.x > 0.35 ? "⇢ " : "⇡ ";
-      glow(`${way}RAMP TRUCK: RIDE UP OVER IT`, w / 2, h - S * 6.2, "#ffd35c", "center", 16);
+      glow(`${way}RAMP TRUCK: RIDE UP OVER IT`, w / 2, touch ? pad + S * 4.2 : h - S * 6.2, "#ffd35c", "center", 16);
     }
     const bw = Math.min(w * 0.3, 360), by = pad + S * 1.6;
     ctx.strokeStyle = "rgba(125,255,178,0.6)"; ctx.lineWidth = 1;
     ctx.strokeRect(pad + 0.5, by + 0.5, bw, S * 0.7);
-    ctx.shadowColor = "#3dff9a"; ctx.shadowBlur = 12;
+    ctx.shadowColor = "#3dff9a"; ctx.shadowBlur = touch ? 0 : 12;
     ctx.fillStyle = "#3dff9a";
     ctx.fillRect(pad + 2, by + 2, Math.max(0, (bw - 3) * g.progress()), S * 0.7 - 3);
     ctx.shadowBlur = 0;
@@ -1858,7 +1877,7 @@
         const y = h - S * 3.4 - size;
         ctx.save();
         ctx.globalAlpha = 0.35 + 0.65 * near;
-        ctx.shadowColor = col; ctx.shadowBlur = 14 + 16 * near;
+        ctx.shadowColor = col; ctx.shadowBlur = touch ? 0 : 14 + 16 * near;
         ctx.fillStyle = col;
         ctx.beginPath();
         ctx.moveTo(x, y); ctx.lineTo(x + size * 0.7, y + size); ctx.lineTo(x, y + size * 0.72); ctx.lineTo(x - size * 0.7, y + size);
@@ -1879,19 +1898,21 @@
     ctx.font = `${Math.round(S * 0.8)}px Menlo, Monaco, Consolas, monospace`;
     const wide = ctx.measureText(keys).width, room = w - S * 2;
     if (wide > room) ctx.font = `${Math.floor(S * 0.8 * 10 * room / wide) / 10}px Menlo, Monaco, Consolas, monospace`;
-    glow(keys, w / 2, h - S * 1.8, "rgba(160,255,200,0.75)", "center", 6);
+    if (!touch) glow(keys, w / 2, h - S * 1.8, "rgba(160,255,200,0.75)", "center", 6);
     // In the middle: the stage's title, messages, the end.
     const lines = [];
     if (g.state === "intro" || g.stage_banner > 0) {
       if (g.stage === 0) lines.push(["M O N A   L I S A   O V E R D R I V E", 1.9]);
       lines.push([`STAGE ${g.stage + 1}: ${g.spec.name.toUpperCase()}`, 1.3]);
       lines.push([g.stage === 0 ? "Get the package to the exit." : g.stage === 1 ? "More of them now." : "Oncoming traffic on the left. Stay sharp.", 1]);
-      if (g.stage === 0) lines.push([`difficulty: ${g.difficulty.toUpperCase()}   (l changes it)`, 0.9]);
+      if (g.stage === 0) lines.push([`difficulty: ${g.difficulty.toUpperCase()}` + (touch ? "" : "   (l changes it)"), 0.9]);
+      if (touch && g.stage === 0) lines.push(["drag sideways: steer    drag up, down: speed", 1]);
     }
-    for (const [text] of g.messages) lines.push([text, 1.15]);
-    if (g.state === "wipeout") lines.push([`distance ${Math.trunc(g.y - (g.y0 || 0))} of ${g.spec.length}   score ${g.score}`, 1], ["r: ride again" + (ALONE ? "" : "    q: the fight"), 1]);
-    if (g.state === "delivered") lines.push([`score ${g.score}   near misses ${g.near_misses}   takedowns ${g.takedowns}`, 1], ["r: ride again" + (ALONE ? "" : "    q: the fight"), 1]);
-    if (paused) lines.push(["PAUSED (p)", 1.2]);
+    for (const [text] of g.messages) lines.push([touch ? MR.touch.words(text) : text, 1.15]);
+    const again = touch ? "tap: ride again" : "r: ride again" + (ALONE ? "" : "    q: the fight");
+    if (g.state === "wipeout") lines.push([`distance ${Math.trunc(g.y - (g.y0 || 0))} of ${g.spec.length}   score ${g.score}`, 1], [again, 1]);
+    if (g.state === "delivered") lines.push([`score ${g.score}   near misses ${g.near_misses}   takedowns ${g.takedowns}`, 1], [again, 1]);
+    if (paused) lines.push([touch ? "PAUSED: TAP TO GO ON" : "PAUSED (p)", 1.2]);
     let y = h * 0.26;
     for (const [text, k] of lines.slice(-6)) {
       ctx.font = `bold ${Math.round(S * 1.3 * k)}px Menlo, Monaco, Consolas, monospace`;
@@ -1920,6 +1941,21 @@
       this.sounds = new MR.chasesound.ChaseSounds({ on: sound ?? kept("mlo.sound") !== "off", music: music ?? kept("mlo.music") !== "off",
                                                     volume: volume ?? MR.chasesound.DEFAULT_VOLUME });
       this.last = null;
+      this.touch = MR.touch ? new MR.touch.Touch(this) : null;
+      canvas.addEventListener("webglcontextlost", (e) => e.preventDefault());      // (a phone may take the 3D away meanwhile)
+      canvas.addEventListener("webglcontextrestored", () => location.reload());
+    }
+
+    // On a phone: less sharp to begin with, and less again whenever it cannot keep up.
+    pace(dt) {
+      const R = this.renderer;
+      if (R.sharpness == null) { R.sharpness = 1.5; R.post.samples = 2; R.post.w = 0; this.slow_for = 0; this.frames = 0; }
+      if (!(dt > 0)) return;
+      this.slow_for += dt; this.frames++;
+      if (this.frames < 45) return;
+      const each = this.slow_for / this.frames;
+      this.slow_for = this.frames = 0;
+      if (each > 0.027 && R.sharpness > 0.75) R.sharpness = Math.max(0.75, Math.min(R.sharpness, window.devicePixelRatio || 1) * 0.8);
     }
 
     key(e) {
@@ -1962,6 +1998,8 @@
     }
 
     frame(now) {
+      const touch = !!(this.touch && this.touch.on);
+      if (this.held) { this.last = now; return; }          // (waiting for the phone to be turned)
       const dt = this.last == null ? 0 : Math.min(0.1, (now - this.last) / 1000);
       this.last = now;
       const g = this.game;
@@ -1971,13 +2009,14 @@
         this.sounds.update(g, pressed.concat(g.events));
         g.events = [];
       }
+      if (touch) { this.pace(dt); this.touch.update(); }
       const slow = Math.max(0, Math.min(1, (1 - (g.time_scale ?? 1)) / (1 - C.SLOW)));
       this.renderer.draw(g, { view: this.view, slow, dt, paused: this.paused });
       const r = Math.min(2, window.devicePixelRatio || 1);
       const w = this.overlay.clientWidth, h = this.overlay.clientHeight;
       if (this.overlay.width !== Math.round(w * r) || this.overlay.height !== Math.round(h * r)) { this.overlay.width = Math.round(w * r); this.overlay.height = Math.round(h * r); }
       this.ctx.setTransform(r, 0, 0, r, 0, 0);
-      hud(this.ctx, g, { paused: this.paused, w, h, sound: this.sounds.on, project: (gg, x) => this.renderer.project(gg, x) });
+      hud(this.ctx, g, { touch, paused: this.paused, w, h, sound: this.sounds.on, project: (gg, x) => this.renderer.project(gg, x) });
     }
 
     run() {
@@ -1990,8 +2029,10 @@
         if (file) this.sounds.find_track([URL.createObjectURL(file)], () => this.game.say("YOUR MUSIC", { seconds: 1.5 }));
       });
       document.addEventListener("visibilitychange", () => {      // (no engine droning on in a hidden tab)
-        if (document.hidden) this.sounds.rest();
-        else if (!this.paused && this.sounds.ctx) this.sounds.wake();
+        if (document.hidden) {
+          this.sounds.rest();
+          if (this.touch && this.touch.on && this.game.state === "ride" && !this.game.carried) this.paused = true;   // (a call, another app)
+        } else if (!this.paused && !this.held && this.sounds.ctx) this.sounds.wake();
       });
       const loop = (t) => { requestAnimationFrame(loop); try { this.frame(t); } catch (err) { console.error(err); } };
       requestAnimationFrame(loop);

@@ -155,7 +155,7 @@
         this.prepare();
         this.wire();
       }
-      if (this.ctx.state === "suspended" && this.ctx.resume) this.ctx.resume();
+      if (this.ctx.state !== "running" && this.ctx.resume) this.ctx.resume();
     }
 
     toggle() {
@@ -169,7 +169,7 @@
     // Hold everything where it is (paused, or the page hidden); wake goes on from there.
     rest() {
       if (this.track) this.track.pause();
-      if (this.ctx && this.ctx.state === "running") this.ctx.suspend();
+      if (this.ctx && this.ctx.suspend) this.ctx.suspend();      // (whatever its state: it may be about to start)
     }
 
     // --- the mixing desk ------------------------------------------------------
