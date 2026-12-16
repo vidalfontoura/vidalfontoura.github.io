@@ -52,12 +52,13 @@
 
   // --- shaders -----------------------------------------------------------------------
   const LIT_VS = `
-    uniform mat4 u_vp;
+    uniform mat4 u_vp; uniform mat4 u_m;                           // (u_m: where a kept model stands)
     in vec3 a_pos; in vec3 a_nrm; in vec3 a_col; in vec3 a_emit; in vec3 a_box; in float a_mat;
     out vec3 v_pos; out vec3 v_nrm; out vec3 v_col; out vec3 v_emit; out vec3 v_box; out float v_mat;
-    void main() { v_pos = a_pos; v_nrm = a_nrm; v_col = a_col; v_emit = a_emit; v_box = a_box; v_mat = a_mat; gl_Position = u_vp * vec4(a_pos, 1.0); }`;
+    void main() { v_pos = (u_m * vec4(a_pos, 1.0)).xyz; v_nrm = mat3(u_m) * a_nrm; v_col = a_col; v_emit = a_emit; v_box = a_box; v_mat = a_mat; gl_Position = u_vp * vec4(v_pos, 1.0); }`;
   const LIT_FS = `
     uniform vec3 u_eye; uniform vec3 u_fog; uniform vec3 u_light; uniform float u_fogd; uniform vec3 u_sun;
+    uniform vec3 u_paint; uniform float u_on; uniform float u_floor; uniform vec3 u_lamp; uniform vec3 u_lampd; uniform float u_deep;
     in vec3 v_pos; in vec3 v_nrm; in vec3 v_col; in vec3 v_emit; in vec3 v_box; in float v_mat; out vec4 o;
     float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
     // What a shiny surface reflects: the sunset sky above, the glowing grid below.
@@ -71,6 +72,46 @@
       float l = smoothstep(0.43, 0.49, max(f.x, f.y));
       vec3 ground = vec3(0.005, 0.02, 0.012) + vec3(0.1, 0.9, 0.45) * l * 0.35 * exp(e * 2.0);
       return mix(ground, sky, smoothstep(-0.04, 0.04, e));
+    }
+    // What the detailed models reflect: the glow along the horizon, the dark road, and lamps over the
+    // road whose light slides along the bodywork as they go by. rough: how blurred.
+    vec3 around(vec3 r, float rough) {
+      float e = r.y;
+      vec3 band = mix(vec3(0.62, 0.2, 0.5), vec3(0.16, 0.3, 0.34), u_deep);
+      vec3 sky = mix(band * 0.55, mix(vec3(0.035, 0.025, 0.1), vec3(0.02, 0.03, 0.035), u_deep), smoothstep(0.0, 0.55 + 0.4 * rough, e));
+      sky += band * exp(-abs(e) * mix(16.0, 4.0, rough)) * mix(0.9, 0.35, rough);
+      sky += vec3(2.2, 1.1, 0.5) * pow(max(dot(r, u_sun), 0.0), mix(70.0, 7.0, rough)) * mix(1.0, 0.35, rough) * (1.0 - u_deep);
+      if (e > 0.04) {
+        vec2 q = v_pos.xz + r.xz * (3.4 - v_pos.y) / e;
+        float z = abs(fract(q.y / 6.5) - 0.5) * 6.5, w = 0.35 + 2.0 * rough;
+        sky += vec3(0.8, 0.95, 1.1) * smoothstep(w, w * 0.35, z) * smoothstep(0.04, 0.3, e) * mix(1.5, 0.25, rough);
+      }
+      vec3 road = mix(vec3(0.012, 0.02, 0.022), vec3(0.05, 0.05, 0.06), rough) + band * exp(e * 9.0) * 0.16;
+      float soft = 0.03 + 0.4 * rough;
+      return mix(road, sky, smoothstep(-soft, soft, e));
+    }
+    // Paint under lacquer, metal, glass, and plain stuff (rubber, leather, plastic).
+    vec3 made_of(vec3 n, vec3 V) {
+      float kind = floor(v_mat), rough = fract(v_mat);
+      bool metal = kind == 3.0, glass = kind == 4.0, plain = kind == 5.0;
+      vec3 c = v_col.x < 0.0 ? u_paint * v_col.y : v_col;
+      float nv = clamp(dot(n, V), 0.0, 1.0);
+      // a cool light above, the sunset low ahead, the sky and the road all round
+      vec3 cool = vec3(0.85, 0.95, 1.1) * mix(0.95, 0.75, u_deep);
+      vec3 warm = vec3(1.0, 0.42, 0.45) * 0.55 * (1.0 - u_deep);
+      vec3 light = cool * max(dot(n, u_light), 0.0) + warm * max(dot(n, u_sun), 0.0)
+                 + mix(vec3(0.05, 0.09, 0.08), mix(vec3(0.24, 0.18, 0.3), vec3(0.2, 0.24, 0.25), u_deep), n.y * 0.5 + 0.5);
+      // the lamp of the bike, on what is ahead of it
+      vec3 d = v_pos - u_lamp; float far = length(d); d /= max(far, 1e-3);
+      float beam = smoothstep(0.86, 0.985, dot(d, u_lampd)) * 1.5 / (1.0 + 0.05 * far * far) * smoothstep(0.1, 0.6, far);
+      light += vec3(1.0, 0.95, 0.82) * beam * max(dot(n, -d), 0.0);
+      float p = 2.0 / max(rough * rough * rough * rough, 2e-4);
+      vec3 glint = cool * pow(max(dot(n, normalize(u_light + V)), 0.0), p) + vec3(1.0, 0.95, 0.82) * beam * pow(max(dot(n, normalize(V - d)), 0.0), p);
+      vec3 f0 = metal ? c : vec3(plain ? 0.03 : glass ? 0.08 : 0.07);
+      vec3 F = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - nv, 5.0) * (plain ? 0.6 : 1.0);
+      float low = mix(0.35, 1.0, smoothstep(0.02, 0.3, v_pos.y - u_floor + max(n.y, 0.0) * 0.2));   // (darker down by the road)
+      vec3 o = c * light * (metal ? 0.18 : 1.45) + around(reflect(-V, n), rough) * F * (plain ? 0.8 : 1.5) + glint * F * min(p * 0.04 + 0.3, 6.0);
+      return o * low;
     }
     void main() {
       vec3 n = dot(v_nrm, v_nrm) > 1e-8 ? normalize(v_nrm) : vec3(0.0, 1.0, 0.0);
@@ -106,7 +147,8 @@
         float fres = 0.04 + 0.96 * pow(facing, 5.0);
         c = mix(c, env(reflect(-V, n)) * (0.6 + 0.6 * v_mat), clamp(v_mat * (0.3 + 0.9 * fres), 0.0, 0.95));
       }
-      c += v_emit;
+      if (v_mat >= 2.0) c = made_of(n, V);
+      c += v_emit * u_on;
       float f = 1.0 - exp(-dist * u_fogd);
       o = vec4(mix(c, u_fog, f * (length(v_emit) > 0.5 ? 0.45 : 1.0)), 1.0);
     }`;
@@ -546,6 +588,8 @@
       this.flash = 0;
       this.time = 0;
       this.seen_blasts = new WeakSet();
+      this.standing = [];                                      // (the kept models in this frame: real3d.js)
+      this.make_models();
     }
 
     make_city() {
@@ -755,6 +799,7 @@
       this.vp = vp;
 
       // Build this frame's geometry.
+      this.standing.length = 0;
       this.solid.clear(); this.shades.clear(); this.land.clear(); this.glows.clear(); this.points.clear();
       this.indoors = !!(g.under_at && view !== "above" && (g.road || 0) === 0 && g.under_at(g.y));      // (walls all round: no need of the land)
       this.build_ground(g);
@@ -832,7 +877,11 @@
       gl.uniform3fv(this.lit.u.u_light, norm([-0.4, 0.8, 0.45]));
       gl.uniform1f(this.lit.u.u_fogd, fogd);
       gl.uniform3fv(this.lit.u.u_sun, norm(sun));
-      if (!skip.includes('solid')) this.solid.draw();
+      const bf = this.bike_frame(g), same = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+      gl.uniform3fv(this.lit.u.u_lamp, at(bf.F, 0, 0.5, 0.5)); gl.uniform3fv(this.lit.u.u_lampd, bf.F.f); gl.uniform1f(this.lit.u.u_deep, this.deep);
+      const plain = () => { gl.uniformMatrix4fv(this.lit.u.u_m, false, same); gl.uniform1f(this.lit.u.u_on, 1); gl.uniform1f(this.lit.u.u_floor, -1e4); };
+      plain();
+      if (!skip.includes('solid')) { this.solid.draw(); this.draw_models(); plain(); }
       gl.uniform1f(this.lit.u.u_fogd, 0.0016);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE);
@@ -1270,8 +1319,13 @@
         const ember = (Math.floor(g.t * 8 + v.x * 3) % 3 === 0) ? [1.6, 0.5, 0.05] : [0.5, 0.12, 0.02];
         const burnt = [0.06, 0.05, 0.05];
         const hgt = kind === "truck" ? 0.9 : 0.4;
-        B.box(F, 0, hgt / 2 + 0.05, 0, Wd, hgt, L, burnt, scale(ember, 0.25));
-        B.box(F, 0, hgt + 0.08, -L * 0.05, Wd * 0.75, 0.14, L * 0.45, burnt, ember);
+        if (["car", "police", "federal", "rogue"].includes(kind)) {          // the same car, burnt out, still glowing inside
+          this.car_model(g, v, F, Wd, L, null, kind, 0, true);
+          this.dot(at(F, 0, 0.3, 0), ember, 0.9, 0.5);
+        } else {
+          B.box(F, 0, hgt / 2 + 0.05, 0, Wd, hgt, L, burnt, scale(ember, 0.25));
+          B.box(F, 0, hgt + 0.08, -L * 0.05, Wd * 0.75, 0.14, L * 0.45, burnt, ember);
+        }
         for (let i = 0; i < 3; i++) {
           const p = at(F, (Math.sin(i * 7 + g.t * 3) * 0.2) * Wd, hgt + 0.2 + ((g.t * 1.5 + i * 0.33) % 1) * 0.9, (i - 1) * L * 0.25);
           this.dot(p, [2.2, 0.7 - i * 0.15, 0.1], 0.6 + 0.3 * Math.sin(g.t * 9 + i), 0.45);
@@ -1290,38 +1344,12 @@
         for (const sd of [-1, 1]) for (let i = 0; i < 6; i++)                                       // amber marker lights
           B.box(F, sd * Wd * 0.515, 1.32, cz - cl / 2 + (i + 0.5) * cl / 6, 0.01, 0.03, 0.05, ZERO, [3, 1.4, 0.1]);
         for (const z of [L / 2 - 0.25, -L / 2 + 0.3, -L / 2 + 0.62]) for (const sd of [-1, 1])
-          B.round_wheel(F, sd * (Wd / 2 - 0.05), 0.15, z, 0.15, 0.1, { spin: -(v.y * UNIT) / 0.15, N: 12 });
+          this.lorry_wheel(F, sd * (Wd / 2 - 0.05), 0.15, z, 0.15, (v.y * UNIT) / 0.15);
         this.lights(F, Wd, L, 0.42, v, { ry: 0.3 });
         return;
       }
       if (kind === "carrier") return this.build_carrier(g, v, F, Wd, L, paint);
-      const tall = { car: 0.42, police: 0.44, federal: 0.46, rogue: 0.36 }[kind] || 0.42;
-      if (Math.abs(v.y - g.y) < 50) {
-        this.car_model(g, v, F, Wd, L, paint, kind, flash);
-        return this.hunter_signs(g, v, F, Wd, L);
-      }
-      B.box(F, 0, 0.12 + tall * 0.3, 0, Wd, tall * 0.55, L, paint);                        // the body
-      B.box(F, 0, 0.12 + tall * 0.3 + 0.02, L * 0.34, Wd * 0.96, tall * 0.5, L * 0.3, scale(paint, 1.05));   // the bonnet
-      B.box(F, 0, 0.12 + tall * 0.78, -L * 0.06, Wd * 0.82, tall * 0.42, L * 0.46, glass);   // the cabin, all glass
-      B.box(F, 0, 0.12 + tall * 1.0, -L * 0.08, Wd * 0.8, 0.04, L * 0.38,
-            kind === "police" ? rgb("white", 0.9) : scale(paint, 1.1));                       // its roof
-      for (const z of [L * 0.32, -L * 0.32]) for (const s of [-1, 1]) B.box(F, s * Wd * 0.47, 0.12, z, 0.1, 0.24, 0.26, tyre);
-      this.lights(F, Wd, L, 0.12 + tall * 0.35, v);
-      // The underglow: the black cars purple, the white car cold white, the police blue.
-      const under = { federal: [0.5, 0.1, 0.9], rogue: [0.8, 0.9, 1.2], police: [0.1, 0.3, 1.0] }[kind];
-      if (under) this.glow_quad(at(F, 0, 0.02, 0), F, Wd * 1.5, L * 1.2, under, 0.22);
-      if (kind === "police") {
-        const [a, b] = flash ? [[4, 0.2, 0.15], [0.2, 0.4, 4]] : [[0.2, 0.4, 4], [4, 0.2, 0.15]];
-        const y = 0.12 + tall * 1.0 + 0.06;
-        B.box(F, -Wd * 0.2, y, -L * 0.08, Wd * 0.34, 0.08, 0.12, ZERO, a);
-        B.box(F, Wd * 0.2, y, -L * 0.08, Wd * 0.34, 0.08, 0.12, ZERO, b);
-        this.dot(at(F, -Wd * 0.2, y + 0.05, -L * 0.08), a, 0.7, 0.45);
-        this.dot(at(F, Wd * 0.2, y + 0.05, -L * 0.08), b, 0.7, 0.45);
-      }
-      if (kind === "rogue") {                                   // white streaks off its tail, it is so fast
-        for (let k = 1; k < 12; k++) for (const s of [-1, 1])
-          this.dot(at(F, s * Wd * 0.32, 0.3, -L / 2 - k * 0.25), [1.4, 1.5, 1.8], 0.25, 0.7 * (1 - k / 12));
-      }
+      this.car_model(g, v, F, Wd, L, paint, kind, flash);
       this.hunter_signs(g, v, F, Wd, L);
     }
 
@@ -1460,7 +1488,7 @@
       B.box(R, 0, 0, 0, Wd * 0.8, 0.05, 1.15, deck);
       for (let i = 0; i < 3; i++) B.box(R, 0, 0.03, -0.35 + i * 0.35, Wd * 0.5, 0.01, 0.08, ZERO, [2.4, 1.6, 0.2]);
       for (const z of [L / 2 - 0.3, -L / 2 + 0.4, -L / 2 + 0.8, 0]) for (const s of [-1, 1])
-        B.round_wheel(F, s * (Wd / 2 - 0.05), 0.15, z, 0.15, 0.1, { spin: -(v.y * UNIT) / 0.15, N: 12 });
+        this.lorry_wheel(F, s * (Wd / 2 - 0.05), 0.15, z, 0.15, (v.y * UNIT) / 0.15);
       this.lights(F, Wd, L, 0.4, v, { ry: 0.32 });
     }
 

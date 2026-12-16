@@ -200,7 +200,7 @@
   // traffic toward the bike, and onto it if they can; a kick throws one off.
   const JUMPER = { every: [4.5, 7.5], reach: [6.5, 2.6], bike_reach: [4.5, 2.0], leap: 0.75, ride: [0.5, 1.1],
                    hold: 1.6, most: 2, give_up: 7.0 };
-  const ROOF = { car: 0.66, police: 0.7, federal: 0.8, rogue: 0.56, truck: 1.4, carrier: 0.7, train: 1.4 };
+  const ROOF = { car: 0.5, police: 0.49, federal: 0.56, rogue: 0.37, truck: 1.4, carrier: 0.7, train: 1.4 };
 
   // How hard the browser version is (d chooses): health, and how much traffic and how many
   // chasers each stage brings, how often, and how close together the things on the road are.

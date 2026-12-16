@@ -237,7 +237,7 @@
     const B = this.B, d = z1 - z0;
     B.shell(F, [{ z: z0, w: W, h, y: 0.12, n: 8 }, { z: z0 + d * 0.72, w: W, h, y: 0.12, n: 8 },
                 { z: z0 + d * 0.93, w: W * 0.98, h: h * 0.93, y: 0.12, n: 7 }, { z: z1, w: W * 0.95, h: h * 0.78, y: 0.14, n: 6 }],
-            () => [paint, ZERO, 0.6], { M: 16 });
+            () => [paint, ZERO, 2.14], { M: 16 });                  // (2.14: lacquered paint, as the cars have)
     const wy = 0.12 + h * 0.56;
     B.shell(F, [{ z: z0 + d * 0.88, w: W * 0.92, h: 0.3, y: wy, n: 6 }, { z: z0 + d * 0.97, w: W * 0.9, h: 0.27, y: wy, n: 6 }],
             () => [GLASS, [0, 0.01, 0.018], 0.98], { M: 14 });

@@ -70,7 +70,7 @@
   // A vertex buffer filled again each frame: layout is [[name, floats], ...], interleaved.
   class Batch {
     constructor(gl, prog, layout, mode) {
-      this.gl = gl; this.prog = prog; this.mode = mode ?? gl.TRIANGLES;
+      this.gl = gl; this.prog = prog; this.mode = mode ?? gl.TRIANGLES; this.layout = layout;
       this.stride = layout.reduce((s, [, n]) => s + n, 0);
       this.data = new Float32Array(this.stride * 4096);
       this.n = 0;
@@ -102,6 +102,14 @@
       this.n += k;
       return at;
     }
+    // For something that never changes: sent to the card once, then only drawn.
+    upload() {
+      const gl = this.gl;
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
+      gl.bufferData(gl.ARRAY_BUFFER, this.data.subarray(0, this.n * this.stride), gl.STATIC_DRAW);
+      this.data = null;
+    }
+    redraw() { this.gl.bindVertexArray(this.vao); this.gl.drawArrays(this.mode, 0, this.n); this.gl.bindVertexArray(null); }
     vertex(...v) { const at = this.room(1); this.data.set(v, at); }
     draw() {
       if (!this.n) return;
