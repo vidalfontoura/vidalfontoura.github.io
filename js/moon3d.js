@@ -7,7 +7,7 @@
   if (!X || !X.kit) return;
   const { at, add, sub, scale, norm, frame, ZERO, UNIT, LANE_W, LETTERS, REGOLITH, SPAN, moon_hill } = X;
   const { coat, metal, glass, plain, lamp, sheet, hull, box, rod, egg, car_wheel } = X.kit;
-  const { shader, m4 } = MR.gl, { LANES, MOON } = MR.chase;
+  const { shader, m4 } = MR.gl, { LANES, MOON } = MR.chase;      // (mars3d.js adds its own to all this)
   const R = X.Renderer.prototype;
 
   // --- shaders --------------------------------------------------------------------------------------
@@ -105,7 +105,7 @@
     in vec2 a_pos; out vec2 v_p;
     void main() { v_p = a_pos * 1.12; gl_Position = u_vp * vec4(u_mid + u_r * v_p.x * u_size + vec3(0.0, v_p.y * u_size, 0.0), 1.0); }`;
   const PORTAL_FS = REGOLITH + EARTH + `
-    uniform float u_time; uniform float u_to_moon; in vec2 v_p; out vec4 o;
+    uniform float u_time; uniform float u_to; in vec2 v_p; out vec4 o;
     void main() {
       float r = length(v_p), a = atan(v_p.y, v_p.x);
       if (r > 1.02) discard;
@@ -114,7 +114,15 @@
       float whirl = fbm(w * 2.2 + vec3(0.0, 0.0, r * 5.0 + u_time * 1.3));
       vec2 p = v_p + w.xy * (whirl - 0.5) * 0.16 * smoothstep(0.15, 0.9, r);
       vec3 view;
-      if (u_to_moon > 0.5) {
+      if (u_to > 1.5) {                                        // Mars: a dusty evening, a blue glow round the sun, its two moons
+        float s = length(p - vec2(0.12, -0.02));
+        view = mix(vec3(0.5, 0.22, 0.1), vec3(0.07, 0.025, 0.02), smoothstep(-0.15, 0.75, p.y)) + vec3(0.2, 0.45, 0.9) * exp(-s * s * 14.0) * 0.8 + vec3(2.0) * smoothstep(0.06, 0.045, s);
+        view = mix(view, vec3(0.5, 0.42, 0.36), smoothstep(0.075, 0.065, length((p - vec2(-0.3, 0.42)) * vec2(0.8, 1.0))));
+        view = mix(view, vec3(0.5, 0.45, 0.4), smoothstep(0.03, 0.022, length(p - vec2(0.2, 0.6))));
+        float mesa = -0.16 + 0.2 * smoothstep(0.03, 0.0, abs(p.x + 0.35) - 0.13) + 0.1 * smoothstep(0.04, 0.0, abs(p.x - 0.42) - 0.1);
+        if (p.y < mesa) view = vec3(0.17, 0.05, 0.022) * (0.7 + 0.5 * step(0.5, fract(p.y * 14.0)));
+        if (p.y < -0.16) view = vec3(0.42, 0.14, 0.05) * (0.45 + 0.8 * mnoise(vec2(p.x * 7.0 / (0.3 - p.y), 5.0 / (0.3 - p.y))));
+      } else if (u_to > 0.5) {
         vec2 q = (p - vec2(-0.16, 0.36)) / 0.27;
         view = vec3(0.004, 0.006, 0.016) + vec3(1.0, 1.1, 1.3) * step(0.986, mh(floor(p * 46.0))) * 0.9;
         if (dot(q, q) < 1.0) view = earth(q, u_time) * 1.2;
@@ -267,7 +275,9 @@
   const KINDS = [["dome", 0, (B) => dome(B, false), 3.0, 5.2], ["garden", 0, (B) => dome(B, true), 2.4, 4.2], ["habitat", 1, habitat, 1.25, 1.7], ["dish", 2, dish, 1.3, 2.2],
                  ["solar", 1, solar, 1.1, 1.5], ["tower", 2, tower, 0.95, 1.3], ["rocket", 2, rocket, 1.0, 1.35]];
   const FOOT = { dome: 1.1, garden: 1.1, habitat: 1.8, dish: 1.3, solar: 2.3, tower: 1, rocket: 2.1 };        // (how wide each is, at size 1)
-  const PLAN = ["dome", "habitat", "solar", "dome", "dish", "garden", "habitat", "tower", "dome", "rocket", "garden", "solar", "habitat"];
+  const PLANS = { moon: ["dome", "habitat", "solar", "dome", "dish", "garden", "habitat", "tower", "dome", "rocket", "garden", "solar", "habitat"] };
+  const SIGNS = { moon: ["LUNA CITY", [0.35, 1.4, 2.5], [1.7, 2.0, 2.3]] }, LAMPS = { moon: [0.5, 0.65, 0.8] };
+  X.colony = { KINDS, FOOT, PLANS, SIGNS, LAMPS, turned, chance, lit, shader, QUAD_VS, HULL, HULL2, FRAME, DARK, RED, WARM };
 
   const before = R.make_models;
   R.make_models = function () {
@@ -319,15 +329,16 @@
   };
 
   R.build_moon = function (g) {
-    if (g.moon_at == null) return;
+    if (!g.portals) return;
     this.build_portal(g);
     if (!this.moon) return;
+    const start = g.world_from(g.y), PLAN = PLANS[this.world], mars = this.world === "mars";
     const [lo, hi] = this.range, B = this.B, road = g.road || 0, high = this.view === "above";
     this.r = 0;
     // the colony: plots of land either side (on the right, beyond the bridge)
     for (let k = Math.floor(lo / EVERY); k * EVERY < hi; k++) for (const side of [-1, 1]) {
       const y = (k + (side > 0 ? 0.5 : 0)) * EVERY, n = (((k * 5 + (side > 0 ? 6 : 0)) % PLAN.length) + PLAN.length) % PLAN.length, name = PLAN[n];
-      if (Math.abs(y - g.moon_at) < 14) continue;
+      if (g.portals.some((p) => Math.abs(y - p.y) < 14)) continue;
       const [, , , small, large] = KINDS.find((d) => d[0] === name), c = chance(k, side), size = small + (large - small) * c;
       const out = 1.2 + FOOT[name] * size / LANE_W + 4.5 * chance(k + 40, side) * (name === "tower" || name === "rocket" ? 1.4 : 1);
       const x = side < 0 ? -out : SPAN() + LANES + out, h = moon_hill(side < 0 ? x : x - SPAN(), y);
@@ -344,17 +355,17 @@
       const f = this.forward(g, y), p = this.P(g, -0.55, y, 0, 0), F = frame(p, f);
       if (!high) this.stand(this.model("post"), F, { floor: p[1] - 1 });
       this.dot(at(F, 0.85, 3.28, 0), [1.0, 1.25, 1.5], 1.3, 0.45);
-      this.glow_quad(this.P(g, 0.9, y, 0.015, 0), F, 5.5, 8, [0.5, 0.65, 0.8], 0.2);
+      this.glow_quad(this.P(g, 0.9, y, 0.015, 0), F, 5.5, 8, LAMPS[this.world], 0.2);
     }
     // a sign over the road, a little way in
-    const sign = Math.max(0, g.moon_at) + 100;
+    const sign = Math.max(0, start) + 100;
     if (!high && sign > lo && sign < hi) {
-      const F = frame(this.P(g, LANES / 2, sign, 0, 0), this.forward(g, sign)), half = LANES * LANE_W / 2 + 0.75, text = "LUNA CITY", px = 0.15, wide = text.length * 6 - 1;
+      const F = frame(this.P(g, LANES / 2, sign, 0, 0), this.forward(g, sign)), half = LANES * LANE_W / 2 + 0.75, [text, edge, letters] = SIGNS[this.world], px = 0.15, wide = text.length * 6 - 1;
       for (const sd of [-1, 1]) B.box(F, sd * half, 2.6, 0, 0.22, 5.2, 0.3, [0.16, 0.17, 0.2]);
       B.box(F, 0, 5.0, 0, half * 2, 1.25, 0.18, [0.02, 0.025, 0.035]);
-      for (const y of [4.36, 5.64]) B.box(F, 0, y, -0.02, half * 2, 0.06, 0.2, ZERO, [0.35, 1.4, 2.5]);
+      for (const y of [4.36, 5.64]) B.box(F, 0, y, -0.02, half * 2, 0.06, 0.2, ZERO, edge);
       [...text].forEach((ch, i) => (LETTERS[ch] || []).forEach((row, j) => [...row].forEach((bit, m) => {
-        if (bit === "#") B.box(F, (i * 6 + m - wide / 2 + 0.5) * px, 5.3 - j * px, -0.1, px * 0.86, px * 0.86, 0.05, ZERO, [1.7, 2.0, 2.3]);
+        if (bit === "#") B.box(F, (i * 6 + m - wide / 2 + 0.5) * px, 5.3 - j * px, -0.1, px * 0.86, px * 0.86, 0.05, ZERO, letters);
       })));
     }
     this.r = road;
@@ -362,8 +373,9 @@
     // dust thrown up behind the wheel, falling slowly
     if (g.air <= 0 && !g.top && g.state === "ride") for (let i = 0; i < 12; i++) {
       const a = (g.t * 1.3 + i / 12) % 1, w = chance(i, Math.floor(g.t * 1.3 + i / 12)) - 0.5;
-      this.dot(this.P(g, g.x + w * (0.15 + a * 0.5), g.y - g.dir * (0.5 + a * 3.4), 0.05 + Math.sin(a * Math.PI) * (0.25 + 0.3 * Math.abs(w))), [0.5, 0.52, 0.58], 0.28 + a * 0.5, 0.16 * (1 - a));
+      this.dot(this.P(g, g.x + w * (0.15 + a * 0.5), g.y - g.dir * (0.5 + a * 3.4), 0.05 + Math.sin(a * Math.PI) * (0.25 + 0.3 * Math.abs(w))), mars ? [0.75, 0.32, 0.12] : [0.5, 0.52, 0.58], 0.28 + a * 0.5, 0.16 * (1 - a));
     }
+    if (mars && this.build_mars) this.build_mars(g);
     this.r = null;
   };
 
@@ -383,19 +395,20 @@
   };
 
   // How wide open the portal is (it opens as the bike comes near).
-  const opened = (g) => { const t = Math.max(0, Math.min(1, (MOON.opens - Math.abs(g.moon_at - g.y)) / 40)); return t * t * (3 - 2 * t); };
+  const opened = (g, p) => { const t = Math.max(0, Math.min(1, (MOON.opens - Math.abs(p.y - g.y)) / 40)); return t * t * (3 - 2 * t); };
   const RADIUS = 5.5, MID = 2.7;
   R.build_portal = function (g) {
     this.gate_open = 0;
     const [lo, hi] = this.range;
-    if (g.moon_at < lo || g.moon_at > hi) return;
-    const k = opened(g);
+    const gate = g.portals.find((p) => p.y >= lo && p.y <= hi);
+    if (!gate) return;
+    const k = opened(g, gate);
     if (k <= 0.01) return;
     this.gate_open = k;
     this.r = 0;
-    const base = this.P(g, LANES / 2, g.moon_at, 0, 0), F = frame(base, this.forward(g, g.moon_at)), B = this.B, t = this.time, N = 40, size = RADIUS * k;
+    const base = this.P(g, LANES / 2, gate.y, 0, 0), F = frame(base, this.forward(g, gate.y)), B = this.B, t = this.time, N = 40, size = RADIUS * k;
     this.r = null;
-    this.gate_at = { mid: at(F, 0, MID, 0), r: F.r, f: F.f, size };
+    this.gate_at = { mid: at(F, 0, MID, 0), r: F.r, f: F.f, size, gate };
     const on = (a, r, z) => at(F, Math.cos(a) * r, MID + Math.sin(a) * r, z);
     for (let i = 0; i < N; i++) {                                   // the ring: dark metal, lights running round it
       const a = (i / N) * Math.PI * 2, b = ((i + 1) / N) * Math.PI * 2;
@@ -416,13 +429,13 @@
   R.draw_portal = function (g, vp, t) {
     if (!this.gate_open) return;
     // (not while the camera is still on the other side of it from the bike: it would hide the bike)
-    const { mid, r, f, size } = this.gate_at, side = (p) => (p[0] - mid[0]) * f[0] + (p[2] - mid[2]) * f[2];
-    if (side(this.eye) > 0 !== g.y > g.moon_at) return;
+    const { mid, r, f, size, gate } = this.gate_at, side = (p) => (p[0] - mid[0]) * f[0] + (p[2] - mid[2]) * f[2];
+    if (side(this.eye) > 0 !== g.y >= gate.y) return;
     const gl = this.gl, u = this.gate.u;
     gl.useProgram(this.gate.p);
     gl.uniformMatrix4fv(u.u_vp, false, vp);
     gl.uniform3fv(u.u_mid, mid); gl.uniform3fv(u.u_r, r); gl.uniform1f(u.u_size, size);
-    gl.uniform1f(u.u_time, t); gl.uniform1f(u.u_to_moon, this.moon ? 0 : 1);
+    gl.uniform1f(u.u_time, t); gl.uniform1f(u.u_to, { earth: 0, moon: 1, mars: 2 }[g.y >= gate.y ? gate.from : gate.to]);
     gl.bindVertexArray(this.skyquad);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.bindVertexArray(null);

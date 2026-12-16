@@ -60,6 +60,7 @@
     SIZES[k] = [SIZES[k][0] / ROAD, SIZES[k][1]];
   SIZES.bomb = [0.6, 0.36];
   SIZES.ghost = SIZES.rogue.slice();
+  SIZES.predator = [0.6, 1.2];
   SIZES.leap = [0.95, 1.8];
 
   // (the browser version's own) A second road: a bridge running beside the highway, GAP lanes off to
@@ -147,14 +148,22 @@
       trains: { gap: [11, 20], against: 0.45, parked: 0.15, ramp: 0.45, most: 3 } },
     { name: "Against the flow", bends: 1.5, length: 1300, traffic: 9, police: 3, federal: 2, rogue: true, every: 6.5,
       oncoming: 2, trucks: 0.2, obstacles: [50, 80], walls: true, blurb: "Oncoming traffic on the left. Stay sharp." },
-    { name: "The moon", moon: true, bends: 0.9, length: 1200, traffic: 8, police: 3, federal: 2, rogue: true, every: 6.0,
+    { name: "The moon", world: "moon", bends: 0.9, length: 1200, traffic: 8, police: 3, federal: 2, rogue: true, every: 6.0,
       oncoming: 1, trucks: 0.25, obstacles: [48, 78], walls: true, blurb: "Low gravity: you jump further. Keep off the red rings: meteors!",
       meteors: [3.2, 6.0] },
+    { name: "Mars", world: "mars", bends: 1.2, length: 1300, traffic: 8, police: 3, federal: 2, rogue: true, every: 5.5,
+      oncoming: 1, trucks: 0.25, obstacles: [46, 74], walls: true, blurb: "Aliens chase you on foot, predators come from the front!",
+      devils: [5.0, 9.0], storms: [13, 20], predators: [11, 18] },
   ];
 
-  // The moon: through a portal across the road, which opens as the bike gets near; jumps last longer
-  // there, and meteors fall. fall: seconds from a meteor's warning to its landing.
-  const MOON = { opens: 125, jump: 1.6, fall: 1.9 };
+  // Other worlds: through a portal across the road, which opens as the bike gets near; jumps last longer
+  // there. On the moon meteors fall (fall: seconds from a meteor's warning to its landing); on Mars there
+  // are sandstorms (storm: how long one lasts), and dust devils that throw the bike (throws: its seconds in the air).
+  const MOON = { opens: 125, jump: 1.6, fall: 1.9 }, MARS = { jump: 1.35, storm: 7, throws: 1.2, reach: [0.55, 0.9] };
+  // Mars's predators: one at a time, from the front, all but unseen until they are near (seen); they follow
+  // the bike across the road until they leap (locks: from how far), and then no more.
+  const PREDATOR = { speed: [8, 10], from: 78, seen: 32, locks: 13 };
+  const world_of = (stage) => STAGES[stage].world || "earth";
 
   const isHunter = (k) => HUNTERS.includes(k);
   const isChaser = (k) => k === "ghost" || HUNTERS.includes(k);   // (hunters, and the white car's ghosts)
@@ -225,6 +234,8 @@
              every: spec.every * d.every, obstacles: spec.obstacles.map((o) => o * d.obstacles),
              rogue: spec.rogue && stage >= d.rogue_from,
              meteors: spec.meteors && spec.meteors.map((s) => s * d.every),
+             devils: spec.devils && spec.devils.map((s) => s * d.every),
+             predators: spec.predators && spec.predators.map((s) => s * d.every),
              trains: spec.trains && { ...spec.trains, gap: spec.trains.gap.map((o) => o * d.obstacles), most: level === "easy" ? 2 : spec.trains.most } };
   }
 
@@ -296,8 +307,10 @@
       const before = stage ? ends[stage - 1] : 0;
       this.course = course(this.phases[0], sum + 600, (y) => (STAGES[ends.findIndex((e) => y + before < e)] || STAGES[STAGES.length - 1]).bends);
       this.y0 = 0;                // where this stage began along the road
-      this.unders = []; this.moon_at = null; this.plan_unders(); this.next_train = 0;
+      this.unders = []; this.portals = []; this.first_world = world_of(stage); this.plan_unders(); this.next_train = 0;
       this.meteors = []; this.next_meteor = 5.0; this.portal_seen = false;      // meteors on their way down: { x, y, t: seconds left }
+      this.devils = []; this.next_devil = 4.0; this.next_predator = 8.0;        // dust devils: { x, y, t, from: its own beginning }
+      this.storm = 0; this.storm_for = 0; this.next_storm = 9.0;      // how thick the sand is in the air: 0 .. 1
       // tunnels along the road: [where one starts, where it ends]
       this.tunnels = [];
       const trng = new R.Random(this.phases[1]);       // (its own numbers: the rest of the game's stay as they were)
@@ -306,7 +319,7 @@
         this.tunnels.push([y, y + len]);
         y += len + trng.uniform(260, 430);
       }
-      this.tunnels = this.tunnels.filter(([a, b]) => !this.unders.some((u) => b > u.a - 70 && a < u.b + 70) && !(b > this.moon_at - 70 && a < this.moon_at + 110));
+      this.tunnels = this.tunnels.filter(([a, b]) => !this.unders.some((u) => b > u.a - 70 && a < u.b + 70) && !this.portals.some((p) => b > p.y - 70 && a < p.y + 110));
       this.inside = false;
       this.stage_banner = 0;      // seconds the next stage's title still shows (riding on into it)
       this.off_at = null;         // when it rode off the carrier
@@ -538,6 +551,7 @@
         this.shake = Math.max(this.shake, 0.3);
         let hit = 0;
         for (const v of this.vehicles.filter((o) => o.kind === "ghost" && Math.abs(o.y - this.y) < EMP_REACH)) { this.vanish(v); hit += 1; }
+        for (const v of this.vehicles.filter((o) => o.kind === "predator" && !o.wrecked && Math.abs(o.y - this.y) < EMP_REACH)) { this.wreck(v); hit += 1; }
         for (const v of this.vehicles) {
           if (isHunter(v.kind) && !v.wrecked && Math.abs(v.y - this.y) < EMP_REACH) {
             v.stunned = EMP_STUN * (v.kind === "rogue" ? 0.5 : 1.0);
@@ -588,7 +602,7 @@
     // In slow motion, the passenger fires at the nearest interceptor in sight.
     fire() {
       if (!this.slowing) { this.say("SLOW MOTION FIRST (SPACE)"); return; }
-      const targets = this.vehicles.filter((v) => isChaser(v.kind) && !v.wrecked && Math.abs(v.y - this.y) < SHOT_RANGE);
+      const targets = this.vehicles.filter((v) => (isChaser(v.kind) || v.kind === "predator") && !v.wrecked && Math.abs(v.y - this.y) < SHOT_RANGE);
       if (!targets.length) { this.say("NO TARGET"); return; }
       const target = py.min_by(targets, (v) => hypot(v.x - this.x, v.y - this.y));
       this.shots.push([this.x, target.y < this.y ? this.y - 0.3 : this.y + 0.3, target, 1.5]);
@@ -714,6 +728,7 @@
       this.traffic_and_hunters(world);
       this.jumpers_step(world);
       this.meteors_step(world);
+      this.mars_step(world);
       const portal = this.portal_ahead();
       if (portal != null && portal < MOON.opens && !this.portal_seen) {
         this.portal_seen = true;
@@ -722,7 +737,7 @@
       }
       this.stage_banner = Math.max(0, this.stage_banner - dt);
       const inside = this.road === 0 && this.in_tunnel(this.y);
-      if (inside && !this.inside) { this.say(this.under_at(this.y) ? "DOWN INTO THE SUBWAY" : this.on_moon(this.y) ? "INTO THE GLASS TUNNEL" : "INTO THE TUNNEL", { seconds: 1.2 }); this.events.push(["whistle", this.x, "tunnel"]); }
+      if (inside && !this.inside) { this.say(this.under_at(this.y) ? "DOWN INTO THE SUBWAY" : this.world_at(this.y) !== "earth" ? "INTO THE GLASS TUNNEL" : "INTO THE TUNNEL", { seconds: 1.2 }); this.events.push(["whistle", this.x, "tunnel"]); }
       this.inside = inside;
       if (this.y - this.y0 >= this.spec.length) {
         if (this.stage + 1 < STAGES.length) this.next_stage();
@@ -922,6 +937,11 @@
         this.earn(v.kind === "rogue" ? 2000 : v.kind === "federal" ? 800 : 500);
         this.gain("takedown");
         this.say(v.kind === "rogue" ? "THE WHITE CAR IS DOWN!" : "TAKEDOWN!");
+      } else if (v.kind === "predator") {
+        this.takedowns += 1;
+        this.earn(1200);
+        this.gain("takedown");
+        this.say("PREDATOR DOWN!");
       }
     }
 
@@ -1021,7 +1041,7 @@
       for (let i = 0; i < outer.length; i++) {
         const a = outer[i];
         for (const b of this.vehicles.slice(i + 1)) {
-          if ((a.wrecked && b.wrecked) || PICKUPS.includes(a.kind) || PICKUPS.includes(b.kind) || a.kind === "ghost" || b.kind === "ghost" ||
+          if ((a.wrecked && b.wrecked) || PICKUPS.includes(a.kind) || PICKUPS.includes(b.kind) || a.kind === "ghost" || b.kind === "ghost" || a.kind === "predator" || b.kind === "predator" ||
               !overlap(a.box(), b.box())) continue;
           if (a.kind === "train" || b.kind === "train") { this.into_train(...(a.kind === "train" ? [b, a] : [a, b])); continue; }
           if (a.obstacle !== b.obstacle) {
@@ -1176,7 +1196,7 @@
         if (d < BLAST * size && !spared.includes(v.kind) && !(v.x === x && v.y === y)) {
           const away = v.x >= x ? 1 : -1;
           if (v.kind !== "barrier" && v.kind !== "bomb") v.vx += away * 3.5 * (1 - d / (BLAST * size));
-          if (d < BLAST * size * 0.55 && ["barrel", "bomb", "car", "truck", ...HUNTERS].includes(v.kind)) {
+          if (d < BLAST * size * 0.55 && ["barrel", "bomb", "car", "truck", "predator", ...HUNTERS].includes(v.kind)) {
             if (v.kind === "rogue") {
               v.hp -= 1;
               if (v.hp > 0) continue;
@@ -1263,20 +1283,24 @@
 
     in_tunnel(y, pad = 0) {
       return (this.tunnels || []).some(([a, b]) => y > a - pad && y < b + pad) || (this.unders || []).some((u) => y > u.a - pad && y < u.b + pad) ||
-        (this.moon_at != null && Math.abs(y - this.moon_at) < pad);      // (and clear of the portal)
+        (this.portals || []).some((p) => Math.abs(y - p.y) < pad);      // (and clear of the portals)
     }
 
-    // --- the moon -------------------------------------------------------------------------
-    on_moon(y) { return this.moon_at != null && y >= this.moon_at; }
+    // --- the moon, and Mars ---------------------------------------------------------------
+    // Which world the road is on at y: "earth", "moon" or "mars"; and where that stretch of it begins.
+    world_at(y) { let w = this.first_world; for (const p of this.portals) if (y >= p.y) w = p.to; return w; }
+    world_from(y) { let a = -1e9; for (const p of this.portals) if (y >= p.y) a = p.y; return a; }
+    // (Mars has aliens for police)
+    name_of(kind) { return (this.world_at(this.y) === "mars" && { police: "ALIEN", federal: "ALIEN BRUTE" }[kind]) || HUNTER[kind].name; }
     // How much longer a jump of so many seconds lasts here (not in the glass tunnels: there is a roof).
     low_gravity(air) {
-      const lands = this.y + this.dir * this.speed * air * MOON.jump;
-      return this.on_moon(this.y) && !(this.road === 0 && (this.in_tunnel(this.y) || this.in_tunnel(lands))) ? MOON.jump : 1;
+      const more = { moon: MOON.jump, mars: MARS.jump }[this.world_at(this.y)] || 1, lands = this.y + this.dir * this.speed * air * more;
+      return more > 1 && this.road === 0 && (this.in_tunnel(this.y) || this.in_tunnel(lands)) ? 1 : more;
     }
-    // How far ahead the portal is (null: there is none on this stage, or it is behind).
+    // How far ahead the next portal is (null: there are no more).
     portal_ahead() {
-      const d = this.moon_at == null ? -1 : this.moon_at - this.y, next = STAGES[this.stage + 1];
-      return d > 0 && next && next.moon ? d : null;
+      const p = this.portals.find((o) => o.y > this.y);
+      return p ? p.y - this.y : null;
     }
     // Meteors: one picks a spot ahead, its ring shows on the road, and a moment later it lands there.
     meteors_step(dt) {
@@ -1285,7 +1309,7 @@
         if (m.t <= 0) this.explode(m.x, m.y, { size: 1.1 });
       }
       this.meteors = this.meteors.filter((m) => m.t > 0);
-      if (!this.spec.meteors || !this.on_moon(this.y) || this.dir < 0 || this.cross) return;
+      if (!this.spec.meteors || this.world_at(this.y) !== this.spec.world || this.dir < 0 || this.cross) return;
       this.next_meteor -= dt;
       if (this.next_meteor > 0) return;
       const r = this.rng, y = this.y + this.speed * MOON.fall + r.uniform(-1, 8);
@@ -1295,22 +1319,70 @@
       this.meteors.push({ x: lane + 0.5, y, t: MOON.fall });
       this.events.push(["whistle", lane + 0.5, "meteor"]);
     }
+    // Sandstorms come and go; dust devils wander across the road, and throw the bike if it meets one.
+    mars_step(dt) {
+      const here = this.spec.devils && this.world_at(this.y) === this.spec.world, r = this.rng;
+      this.storm_for = here ? Math.max(0, this.storm_for - dt) : 0;
+      this.storm = Math.max(0, Math.min(1, this.storm + (this.storm_for > 0 ? 0.7 : -0.5) * dt));
+      for (const d of this.devils) {
+        d.t += dt;
+        d.x = LANES / 2 + 2.1 * Math.sin(d.from + d.t * 0.75);
+        if (!here || this.air > 0 || this.top || this.hurt > 0 || this.cross || this.turning > 0) continue;
+        if (Math.abs(d.x - this.x) > MARS.reach[0] || Math.abs(d.y - this.y) > MARS.reach[1]) continue;
+        this.air = this.air_full = MARS.throws; this.air_base = 0; this.air_hop = null;
+        this.to_x = Math.max(this.half_w(), Math.min(LANES - this.half_w(), this.x + (this.x >= LANES / 2 ? -1 : 1) * 1.6));
+        this.shake = Math.max(this.shake, 0.5);
+        this.events.push(["jump", this.x, "devil"]);
+        this.say("A DUST DEVIL!");
+        d.y = -1e9;
+      }
+      for (const v of this.vehicles) {
+        if (v.kind !== "predator" || v.wrecked) continue;
+        const ahead = (v.y - this.y) * this.dir;
+        v.cloaked = ahead > PREDATOR.seen;
+        if (ahead > PREDATOR.locks) v.to_x = Math.max(0.5, Math.min(LANES - 0.5, this.x));
+        else if (!v.locked) { v.locked = true; v.to_x = v.x; this.events.push(["whistle", v.x, "pounce"]); }
+      }
+      this.devils = this.devils.filter((d) => Math.abs(d.y - this.y) < 110);
+      if (!here || this.dir < 0) return;
+      this.next_storm -= dt;
+      if (this.next_storm <= 0) {
+        this.storm_for = MARS.storm; this.next_storm = MARS.storm + r.uniform(...this.spec.storms);
+        this.events.push(["hiss", this.x, "storm"]);
+        this.say("SANDSTORM!", { seconds: 1.8 });
+      }
+      this.next_predator -= dt;
+      if (this.next_predator <= 0 && !this.cross) {
+        this.next_predator = r.uniform(...this.spec.predators);
+        const v = new Vehicle("predator", r.randrange(LANES) + 0.5, this.y + PREDATOR.from, -r.uniform(...PREDATOR.speed));
+        v.far = true; v.cloaked = true;
+        this.vehicles.push(v);
+        this.events.push(["whistle", v.x, "predator"]);
+        this.say("SOMETHING IS HUNTING YOU ...", { seconds: 1.8 });
+      }
+      this.next_devil -= dt;
+      if (this.next_devil > 0 || this.cross) return;
+      const y = this.y + r.uniform(50, 75);
+      if (this.in_tunnel(y, 12)) { this.next_devil = 1; return; }
+      this.next_devil = r.uniform(...this.spec.devils);
+      this.devils.push({ x: LANES / 2, y, t: 0, from: r.uniform(0, 2 * Math.PI) });
+    }
 
     // --- the underground -----------------------------------------------------------------
     // Where the road runs underground, from this stage on: { a, b: from, to; s: the stage }.
     plan_unders() {
       const was = this.unders.filter((u) => u.s <= this.stage);
       this.unders = was;
-      let y = this.y0, moon = null;
+      let y = this.y0;
+      this.portals = this.portals.filter((p) => p.y <= y);      // (the ones it has been through)
       for (let s = this.stage; s < STAGES.length; s++) {
         const b = y + STAGES[s].length;
         const now = was.find((u) => u.s === s);
         if (now) now.b = b;
         else if (STAGES[s].under) this.unders.push({ a: s === this.stage ? y - 60 : y, b, s });      // (begun down there: no way in to see)
-        if (STAGES[s].moon && moon == null) moon = s === this.stage ? this.moon_at ?? -1e9 : y;      // (where the portal stands)
+        if (s > this.stage && world_of(s) !== world_of(s - 1)) this.portals.push({ y, to: world_of(s), from: world_of(s - 1) });
         y = b;
       }
-      this.moon_at = moon;
     }
     under_at(y) { return this.unders.find((u) => y >= u.a && y < u.b) || null; }
     no_cars(y) { return this.unders.some((u) => y > u.a - 75 && y < u.b + 8); }
@@ -1425,9 +1497,11 @@
       this.next_hunter = Math.min(this.next_hunter, 4);
       this.next_obstacle = Math.max(this.next_obstacle, this.y + 25);
       this.stage_banner = 3.5;
-      if (this.spec.moon) {
+      this.portal_seen = false;
+      if (world_of(this.stage) !== world_of(this.stage - 1)) {
         this.messages = this.messages.filter(([t]) => !t.includes("PORTAL"));
-        this.next_meteor = 5.0;
+        this.next_meteor = 5.0; this.next_devil = 4.0; this.next_storm = 9.0; this.next_predator = 8.0;
+        this.meteors = [];
         this.events.push(["shimmer", this.x, "through"]);
       }
       this.earn(1000);
@@ -1495,7 +1569,7 @@
       this.vehicles = this.vehicles.filter((v) => !(Math.abs(v.x - this.x) < 0.8 && Math.abs(v.y - this.y) < 1.8));   // (room to land)
       for (const v of this.vehicles) v.far = true;
       this.fresh = 5;
-      this.bullets = []; this.shots = []; this.jumpers = []; this.meteors = [];
+      this.bullets = []; this.shots = []; this.jumpers = []; this.meteors = []; this.devils = [];
       this.spec = { ...this.spec, oncoming: this.road === 1 ? (this.bridge_flow < 0 ? LANES : 0) : this.base_oncoming };
       if (this.road === 1 && this.bridge_flow < 0) this.say("ONCOMING TRAFFIC ON THE BRIDGE!", { seconds: 1.8 });
       if (this.road === 0) this.bridge_flow = this.rng.random() < 0.4 ? -1 : 1;   // (the next bridge may run the other way)
@@ -1583,13 +1657,13 @@
       }
       if (this.dir > 0 && this.y + 45 > this.next_leap && this.next_leap < this.y0 + spec.length - 40 && !this.carried) {
         const lane = this.road === 0 ? LANES - 1 : 0;
-        if (this.in_tunnel(this.next_leap, 25) || (this.road === 0 && (this.in_tunnel(this.next_leap + 130) || (this.portal_ahead() != null && this.moon_at - this.next_leap < 180)))) this.next_leap += 15;
+        if (this.in_tunnel(this.next_leap, 25) || (this.road === 0 && (this.in_tunnel(this.next_leap + 130) || (this.portal_ahead() != null && this.y + this.portal_ahead() - this.next_leap < 180)))) this.next_leap += 15;
         else if (this.lane_free(lane, this.next_leap, 6)) {
           this.vehicles.push(new Vehicle("leap", lane + 0.5, this.next_leap, 0.0));
           this.next_leap += this.rng.uniform(...LEAP.every);
         } else this.next_leap += 8;
       }
-      if (this.dir > 0 && this.road === 0 && !spec.moon && this.y + OVERPASS.seen > this.next_overpass && this.next_overpass < this.y0 + spec.length - 60 && !this.carried) {
+      if (this.dir > 0 && this.road === 0 && !spec.world && this.y + OVERPASS.seen > this.next_overpass && this.next_overpass < this.y0 + spec.length - 60 && !this.carried) {
         const o = { y: this.next_overpass, side: this.rng.choice([-1, 1]), oncoming: this.rng.random() < 0.4 ? 2 : 0, cars: [] };
         const pace = py.range(LANES).map((l) => (l < o.oncoming ? -this.rng.uniform(6, 9) : this.rng.uniform(7, 11)));   // (one a lane: nobody catches up)
         for (let i = 0; i < Math.max(6, spec.traffic + 2); i++) {          // (the crossing road's own traffic, already on its way)
@@ -1662,7 +1736,7 @@
       const free = this.under_at(this.y) ? this.free_tracks() : [];
       const lane = free.length ? this.rng.choice(free) : this.rng.randrange(Math.min(this.spec.oncoming, LANES - 1), LANES);
       this.vehicles.push(new Vehicle(kind, lane + 0.5, this.y - 13, this.speed + HUNTER[kind].catch));
-      this.say(kind !== "rogue" ? `${HUNTER[kind].name} BEHIND` : "THE WHITE CAR!", { seconds: 2.0 });
+      this.say(kind !== "rogue" ? `${this.name_of(kind)} BEHIND` : "THE WHITE CAR!", { seconds: 2.0 });
       if (kind === "rogue") this.events.push(["gong", this.x, "rogue"]);
     }
 
@@ -1761,7 +1835,7 @@
         this.wreck(h);
         if (near) {
           this.earn(500); this.takedowns += 1; this.gain("takedown");
-          this.say(`${HUNTER[h.kind].name} CRASHED!`, { seconds: 1.6 });
+          this.say(`${this.name_of(h.kind)} CRASHED!`, { seconds: 1.6 });
         }
       } else {
         h.state = "back"; h.timer = 1.3; h.vx = away * 1.6; h.aiming = 0; h.rounds = 0;
@@ -1814,7 +1888,7 @@
     return ["steel", "gold", "green", "purple", "brown", "indigo", "red"][Math.trunc(Math.abs(v.x * 7 + v.speed * 3)) % 7];
   }
 
-  MR.chase = { MOON, TRAIN, OVERPASS, BIG, GAP, LEAP, GHOST, isChaser, TURN_TIME, TURN_SLOW, JUMPER, ROOF, j_hit, DIFFICULTY, DIFFICULTIES, harden, ROAD, COURSE_STEP, course, LANES, SPEED_MIN, SPEED_MAX, SPEED_START, SPEED_STEP, ACCEL, STEER, NUDGE, HEALTH, FORGIVE, FOCUS_TIME,
+  MR.chase = { MOON, MARS, PREDATOR, world_of, TRAIN, OVERPASS, BIG, GAP, LEAP, GHOST, isChaser, TURN_TIME, TURN_SLOW, JUMPER, ROOF, j_hit, DIFFICULTY, DIFFICULTIES, harden, ROAD, COURSE_STEP, course, LANES, SPEED_MIN, SPEED_MAX, SPEED_START, SPEED_STEP, ACCEL, STEER, NUDGE, HEALTH, FORGIVE, FOCUS_TIME,
                GAINS, SHOT_COST, SHOT_SPEED, SHOT_RANGE, SLOW, NEAR, KICK_REACH, KICK_COOLDOWN, INVULNERABLE, KMH,
                RAMP_ANGLE, RAMP_MIDDLE, AIR, BLAST, AMMO, AMMO_MAX, CRATE, BOMB_FUSE, BOMB_ARM, OIL_TIME, EMP_REACH,
                EMP_STUN, DRIFT, SIZES, CARRIER_WAIT, OBSTACLES, PICKUPS, MINE, GUNS, LANE_LONG, HUNTERS, HUNTER,

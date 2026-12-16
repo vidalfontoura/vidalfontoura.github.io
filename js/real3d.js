@@ -474,7 +474,7 @@
     }
   }
 
-  X.kit = { coat, metal, glass, plain, lamp, sheet, hull, box, rod, egg, car_wheel };
+  X.kit = { coat, metal, glass, plain, lamp, sheet, hull, limb, box, rod, egg, car_wheel };
 
   // --- keeping and drawing them ------------------------------------------------------------------------
   // The model of that name, made the first time it is asked for.
