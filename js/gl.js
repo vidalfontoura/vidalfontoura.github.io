@@ -194,12 +194,14 @@
       c.b = texture(u_scene, uv - d * ab).b;
       c = safe(c);
       vec3 bloom = texture(u_bloom0, uv).rgb * 0.9 + texture(u_bloom1, uv).rgb * 0.8 + texture(u_bloom2, uv).rgb * 0.9;
-      c += safe(bloom) * 0.8;
+      // (the glow evens out where it is already strong, so that it does not hide the road)
+      bloom = safe(bloom);
+      c += bloom * 0.5 / (1.0 + 0.45 * max(bloom.r, max(bloom.g, bloom.b)));
       c = aces(c * 1.1);
       // Slow motion: the colour drains toward a cold green, the code's own.
       float l = dot(c, vec3(0.299, 0.587, 0.114));
       c = mix(c, vec3(l * 0.55, l * 1.1, l * 0.75), u_slow * 0.55);
-      c += u_flash * vec3(1.0, 0.92, 0.8);
+      c += u_flash * 0.7 * vec3(1.0, 0.92, 0.8);
       c = mix(c, c * vec3(1.6, 0.35, 0.35), u_hurt * 0.5);
       float vig = 1.0 - smoothstep(0.25, 0.95, length(d * vec2(1.15, 1.0)) * (1.0 + 0.5 * u_slow));
       c *= mix(1.0, vig, 0.8);

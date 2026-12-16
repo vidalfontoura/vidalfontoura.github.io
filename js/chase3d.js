@@ -191,7 +191,7 @@
       float r = length(p);
       if (dot(dir, sd) > 0.0) {
         float band = p.y < 0.15 ? step(0.32 + 0.45 * (0.15 - p.y), fract(p.y * 5.5 + u_time * 0.15)) : 1.0;
-        vec3 sun = mix(vec3(1.25, 0.12, 0.3), vec3(1.35, 0.95, 0.2), smoothstep(-0.9, 0.8, p.y));
+        vec3 sun = mix(vec3(0.8, 0.07, 0.2), vec3(0.85, 0.52, 0.1), smoothstep(-0.9, 0.8, p.y));
         c = mix(c, sun, (1.0 - smoothstep(0.985, 1.0, r)) * band);
         c += vec3(1.0, 0.25, 0.45) * exp(-r * r * 0.9) * 0.16;      // its glow
       }
@@ -1842,6 +1842,10 @@
       ctx.fillStyle = col;
       ctx.fillText(text, x, y);
       ctx.shadowBlur = 0;
+      // (a dark edge, to be read in front of the sun)
+      ctx.strokeStyle = "rgba(0,8,6,0.8)"; ctx.lineWidth = Math.max(2.5, S * 0.24); ctx.lineJoin = "round";
+      ctx.strokeText(text, x, y);
+      ctx.fillText(text, x, y);
     };
     const pad = S;
     // Top left: the stage and how far to the exit.
