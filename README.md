@@ -1,27 +1,22 @@
-# [Start Bootstrap](http://startbootstrap.com/) - [Full Width Pics](http://startbootstrap.com/template-overviews/full-width-pics/)
+# Mona Lisa Overdrive
 
-[Full Width Pics](http://startbootstrap.com/template-overviews/full-width-pics/) is an HTML starter template for [Bootstrap](http://getbootstrap.com/) created by [Start Bootstrap](http://startbootstrap.com/). This template features numerous full width background image content sections.
+A neon 3D motorbike chase in the browser: get the package to the exit. Plain JavaScript and WebGL2,
+no libraries and no build step; the sound and music are made in code.
 
-## Getting Started
+**Play: https://vidalfontoura.github.io** (a computer with a keyboard)
 
-To begin using this template, choose one of the following options to get started:
-* [Download the latest release on Start Bootstrap](http://startbootstrap.com/template-overviews/full-width-pics/)
-* Clone the repo: `git clone https://github.com/BlackrockDigital/startbootstrap-full-width-pics.git`
-* Fork the repo
+| Keys | |
+|---|---|
+| ← → | change lanes |
+| ↑ ↓ | faster, slower (↑ rides off the carrier at the start) |
+| z x | kick left, right |
+| space | slow motion; f fires in it |
+| b o e | bomb, oil, EMP |
+| u | U-turn |
+| v | view: behind, first person, above |
+| l | difficulty |
+| n m p | sound, music, pause |
 
-## Bugs and Issues
-
-Have a bug or an issue with this template? [Open a new issue](https://github.com/BlackrockDigital/startbootstrap-full-width-pics/issues) here on GitHub or leave a comment on the [template overview page at Start Bootstrap](http://startbootstrap.com/template-overviews/full-width-pics/).
-
-## Creator
-
-Start Bootstrap was created by and is maintained by **[David Miller](http://davidmiller.io/)**, Owner of [Blackrock Digital](http://blackrockdigital.io/).
-
-* https://twitter.com/davidmillerskt
-* https://github.com/davidtmiller
-
-Start Bootstrap is based on the [Bootstrap](http://getbootstrap.com/) framework created by [Mark Otto](https://twitter.com/mdo) and [Jacob Thorton](https://twitter.com/fat).
-
-## Copyright and License
-
-Copyright 2013-2016 Blackrock Digital LLC. Code released under the [MIT](https://github.com/BlackrockDigital/startbootstrap-full-width-pics/blob/gh-pages/LICENSE) license.
+Ride up the gold ramps of the ramp trucks and off the top; take the magenta ramps onto the
+overpasses and the cyan ones across to the bridge. Drop a music file of your own on the game to
+ride to it.

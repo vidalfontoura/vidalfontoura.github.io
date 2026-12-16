@@ -1,122 +1,74 @@
 <!DOCTYPE html>
-<html lang="en">
-
+<html lang="en" data-alone>
 <head>
-
-    <meta charset="utf-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="">
-    <meta name="author" content="">
-
-    <title>atelier_local</title>
-
-    <!-- Bootstrap Core CSS -->
-    <link href="css/bootstrap.min.css" rel="stylesheet">
-
-    <!-- Custom CSS -->
-    <link href="css/full-width-pics.css" rel="stylesheet">
-
-    <!-- HTML5 Shim and Respond.js IE8 support of HTML5 elements and media queries -->
-    <!-- WARNING: Respond.js doesn't work if you view the page via file:// -->
-    <!--[if lt IE 9]>
-        <script src="https://oss.maxcdn.com/libs/html5shiv/3.7.0/html5shiv.js"></script>
-        <script src="https://oss.maxcdn.com/libs/respond.js/1.4.2/respond.min.js"></script>
-    <![endif]-->
-
+<meta charset="utf-8">
+<meta name="description" content="Mona Lisa Overdrive: a neon 3D motorbike chase in the browser. Arrow keys to ride.">
+<title>Mona Lisa Overdrive</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
+  #oops { position: absolute; color: #f66; font: 14px monospace; padding: 1em; white-space: pre-wrap; }
+</style>
 </head>
-
 <body>
-
-    <!-- Navigation -->
-    <nav class="navbar navbar-inverse navbar-fixed-top" role="navigation">
-        <div class="container">
-            <!-- Brand and toggle get grouped for better mobile display -->
-            <div class="navbar-header">
-                <button type="button" class="navbar-toggle" data-toggle="collapse" data-target="#bs-example-navbar-collapse-1">
-                    <span class="sr-only">Toggle navigation</span>
-                    <span class="icon-bar"></span>
-                    <span class="icon-bar"></span>
-                    <span class="icon-bar"></span>
-                </button>
-                <a class="navbar-brand" href="#">atelier_local</a>
-            </div>
-            <!-- Collect the nav links, forms, and other content for toggling -->
-            <div class="collapse navbar-collapse" id="bs-example-navbar-collapse-1">
-                <ul class="nav navbar-nav">
-                    <li>
-                        <a href="pages/aboutus.html">Sobre nós</a>
-                    </li>
-                    <li>
-                        <a href="pages/products.html">Produtos</a>
-                    </li>
-                    <li>
-                        <a href="#">Contato</a>
-                    </li>
-                </ul>
-            </div>
-            <!-- /.navbar-collapse -->
-        </div>
-        <!-- /.container -->
-    </nav>
-
-    <!-- Full Width Image Header with Logo -->
-    <!-- Image backgrounds are set within the full-width-pics.css file. -->
-    <header class="image-bg-fluid-height">
-        <img class="img-responsive img-center image-bg-size " src="images/ceramica.png" alt="">
-    </header>
-
-    <!-- Content Section -->
-    <section>
-        <div class="container">
-            <div class="row">
-                <div class="col-lg-12">
-                    <h1 class="section-heading">Section Heading</h1>
-                    <p class="lead section-lead">Lorem ipsum dolor sit amet, consectetur adipisicing elit.</p>
-                    <p class="section-paragraph">Lorem ipsum dolor sit amet, consectetur adipisicing elit. Aliquid, suscipit, rerum quos facilis repellat architecto commodi officia atque nemo facere eum non illo voluptatem quae delectus odit vel itaque amet.</p>
-                </div>
-            </div>
-        </div>
-    </section>
-
-    <!-- Fixed Height Image Aside -->
-    <!-- Image backgrounds are set within the full-width-pics.css file. -->
-    <aside class="image-bg-fixed-height"></aside>
-
-    <!-- Content Section -->
-    <section>
-        <div class="container">
-            <div class="row">
-                <div class="col-lg-12">
-                    <h1 class="section-heading">Section Heading</h1>
-                    <p class="lead section-lead">Lorem ipsum dolor sit amet, consectetur adipisicing elit.</p>
-                    <p class="section-paragraph">Lorem ipsum dolor sit amet, consectetur adipisicing elit. Aliquid, suscipit, rerum quos facilis repellat architecto commodi officia atque nemo facere eum non illo voluptatem quae delectus odit vel itaque amet.</p>
-                </div>
-            </div>
-            <!-- /.row -->
-        </div>
-        <!-- /.container -->
-    </section>
-
-    <!-- Footer -->
-    <footer>
-        <div class="container">
-            <div class="row">
-                <div class="col-lg-12">
-                    <p>Copyright &copy; Your Website 2014</p>
-                </div>
-            </div>
-            <!-- /.row -->
-        </div>
-        <!-- /.container -->
-    </footer>
-
-    <!-- jQuery -->
-    <script src="js/jquery.js"></script>
-
-    <!-- Bootstrap Core JavaScript -->
-    <script src="js/bootstrap.min.js"></script>
-
+<canvas id="world"></canvas>
+<canvas id="hud"></canvas>
+<div id="oops" hidden></div>
+<script src="js/py.js"></script>
+<script src="js/colours.js"></script>
+<script src="js/sound.js"></script>
+<script src="js/chase.js"></script>
+<script src="js/gl.js"></script>
+<script src="js/chasesound.js"></script>
+<script src="js/chase3d.js"></script>
+<script src="js/cars3d.js"></script>  <!-- (more detailed cars: overrides the car models) -->
+<script>
+  try {
+    const q = new URLSearchParams(location.search);
+    const app = new MR.chase3d.ChaseApp(document.getElementById("world"), document.getElementById("hud"),
+      { behind: !q.has("above"), view: q.has("first") ? "first" : q.has("above") ? "above" : null, sound: q.has("sound") ? q.get("sound") !== "off" : null, music: q.has("music") ? q.get("music") !== "off" : null, volume: q.get("volume") ? Number(q.get("volume")) : undefined,
+        difficulty: q.has("easy") ? "easy" : q.has("hard") ? "hard" : q.has("normal") ? "normal" : null });
+    window.app = app;
+    if (q.get("seed")) app.game = new MR.chase.Chase({ seed: Number(q.get("seed")), difficulty: app.difficulty });   // (repeatable runs)
+    // (for screenshots: ?steps=N runs the game on N frames first, ?go presses ↑ to ride off)
+    if (q.has("go")) app.game.command("faster");
+    for (let i = 0; i < (Number(q.get("steps")) || 0); i++) {
+      app.game.step(1 / 30);
+      if (i === 90 && q.has("go")) app.game.command("faster");
+      if (q.get("turn") && i === Number(q.get("turn"))) app.game.command("turn");
+      if (q.has("lift")) {                     // (for screenshots: steer for the overpass ramps)
+        const g = app.game, r = g.vehicles.find((v) => v.kind === "lift" && v.y > g.y && v.y - g.y < 16);
+        if (r && !g.lifting) { g.to_x = r.x; g.hurt = 1; }
+      }
+      if (q.has("bridge")) {                   // (for screenshots: steer for the jump ramps)
+        const g = app.game, leap = g.vehicles.find((v) => v.kind === "leap" && v.y > g.y && v.y - g.y < 16);
+        if (leap && !g.cross) { g.to_x = leap.x; g.hurt = 1; }
+      }
+      if (q.has("bombs") && i % 25 === 0 && i > 60) app.game.command(["bomb", "oil", "emp", "focus"][(i / 25) % 4]);
+    }
+    if (q.get("send")) {                       // (for screenshots: chasers now, a moment later)
+      for (const k of q.get("send").split(",")) app.game.send(k);
+      for (let i = 0; i < (Number(q.get("after")) || 25); i++) app.game.step(1 / 30);
+    }
+    if (q.has("jumper")) {                     // (for screenshots: jumpers on a roof and in mid-leap)
+      const g = app.game, V = MR.chase.Vehicle;
+      g.vehicles = g.vehicles.filter((v) => Math.abs(v.y - g.y) > 14);
+      const car = new V("car", Math.min(4.5, g.x + 1.3), g.y + 3.2, g.speed), fed = new V("federal", Math.max(0.5, g.x - 1.3), g.y + 5, g.speed);
+      fed.jumper_cool = 99; g.vehicles.push(car, fed);
+      g.jumpers.push({ x: car.x, y: car.y, h: 0.55, state: "ride", on: car, t: 0, dur: 0, timer: 99, age: 0 });
+      g.jumpers.push({ x: (fed.x + g.x) / 2, y: g.y + 3.5, h: 1.3, state: "leap", on: "bike", from: [fed.x, fed.y, 0.6], t: 0.45, dur: 0.9, timer: 0, age: 0 });
+    }
+    if (q.has("paused")) app.paused = true;
+    app.run();
+    if (q.has("debug")) setTimeout(() => console.log("DEBUG", JSON.stringify({ proj: app.renderer.project(app.game, 2.5), ow: app.overlay.clientWidth,
+      oh: app.overlay.clientHeight, ih: innerHeight, iw: innerWidth, cw: app.renderer.canvas.clientWidth, hunters: app.game.vehicles.filter((v) => MR.chase.HUNTERS.includes(v.kind)).map((v) => app.game.y - v.y) })), 300);
+  } catch (e) {
+    const oops = document.getElementById("oops");
+    oops.hidden = false;
+    oops.textContent = "Something went wrong starting the chase:\n" + (e && e.stack || e);
+    throw e;
+  }
+</script>
 </body>
-
 </html>
