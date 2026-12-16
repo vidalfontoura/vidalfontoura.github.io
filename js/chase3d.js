@@ -589,7 +589,11 @@
       this.time = 0;
       this.seen_blasts = new WeakSet();
       this.standing = [];                                      // (the kept models in this frame: real3d.js)
-      this.make_models();
+      if (this.make_models) this.make_models();
+      // (the fight draws with this too, and has no kept models: everything stands where it is, lit)
+      gl.useProgram(this.lit.p);
+      gl.uniformMatrix4fv(this.lit.u.u_m, false, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]));
+      gl.uniform1f(this.lit.u.u_on, 1);
     }
 
     make_city() {

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en" data-alone>
+<head>
+<meta charset="utf-8">
+<meta name="description" content="The Fight: ten martial arts in neon 3D, in the browser. From the makers of Mona Lisa Overdrive.">
+<title>The Fight · Mona Lisa Overdrive</title>
+<link rel="icon" type="image/png" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#000000">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
+  #oops { position: absolute; color: #f66; font: 14px monospace; padding: 1em; white-space: pre-wrap; z-index: 9; }
+  #oops[hidden] { display: none; }
+  #to-bike { position: absolute; left: 12px; top: 12px; pointer-events: auto; font: bold 12px Menlo, Consolas, monospace; padding: .7em 1em; text-decoration: none; color: #d6ffe6; background: rgba(5,20,16,.6); border: 1.5px solid rgba(125,255,178,.55); border-radius: .6em; }
+  #to-bike:hover, #to-bike:focus-visible { color: #fff; box-shadow: 0 0 16px rgba(125,255,178,.6); }
+</style>
+<script defer src="https://cloud.umami.is/script.js" data-website-id="6e92e172-e58a-4987-8443-8e7776885e1a" data-domains="vidalfontoura.github.io" data-performance="true" data-errors="true"></script>
+</head>
+<body>
+<canvas id="world"></canvas>
+<canvas id="hud"></canvas>
+<div id="oops" hidden></div>
+<!-- shared with the chase -->
+<script src="js/py.js?v=202612161640"></script>
+<script src="js/colours.js?v=202612161640"></script>
+<script src="js/sound.js?v=202612161640"></script>
+<script src="js/chase.js?v=202612161640"></script>
+<script src="js/gl.js?v=202612161640"></script>
+<script src="js/chasesound.js?v=202612161640"></script>
+<script src="js/chase3d.js?v=202612161640"></script>
+<!-- the fight's engine, as it is in the text version -->
+<script src="js/shapes.js?v=202612161640"></script>
+<script src="js/render.js?v=202612161640"></script>
+<script src="js/costumes.js?v=202612161640"></script>
+<script src="js/effects.js?v=202612161640"></script>
+<script src="js/arenas.js?v=202612161640"></script>
+<script src="js/fight.js?v=202612161640"></script>
+<script src="js/livefight.js?v=202612161640"></script>
+<!-- the fight in 3D -->
+<script src="js/fightbody.js?v=202612161640"></script>
+<script src="js/fight3d.js?v=202612161640"></script>
+<script src="js/fightapp.js?v=202612161640"></script>
+<script>
+  const oops = (e) => {
+    const el = document.getElementById("oops");
+    el.hidden = false;
+    el.textContent = "Something went wrong starting the fight:\n" + (e && e.stack || e);
+  };
+  try {
+    const q = new URLSearchParams(location.search), F = MR.fight;
+    const app = new MR.fightapp.FightApp(document.getElementById("world"), document.getElementById("hud"),
+      { sound: q.has("sound") ? q.get("sound") !== "off" : null, music: q.has("music") ? q.get("music") !== "off" : null });
+    window.app = app;
+    const f = app.fight;
+    // ?fight=Karate,Boxing  ?arena=dojo  ?play  ?watch  ?train
+    if (q.get("fight")) {
+      const arts = q.get("fight").split(",").map((n) => F.ARTS.find((a) => a.name.toLowerCase().startsWith(n.trim().toLowerCase())));
+      if (arts.length === 2 && arts.every(Boolean)) f.reset({ arts });
+    }
+    if (q.get("arena")) { const i = MR.arenas.ARENA_NAMES.findIndex((n) => n.toLowerCase().includes(q.get("arena").toLowerCase())); if (i >= 0) f.change_arena({ to: i }); }
+    if (q.has("outfit")) q.get("outfit").split(",").forEach((n, i) => { f.dress_up(i, { step: Number(n) - f.fighters[i].outfit }); f.captions = []; });
+    app.show();
+    const bike = document.createElement("a");                  // (back to the chase, from the menu)
+    bike.id = "to-bike"; bike.href = "index.html"; bike.textContent = "\u25c0 BIKE";
+    bike.addEventListener("keydown", (e) => { if (e.key === "Enter") e.stopPropagation(); });
+    app.menu_el.append(bike);
+    for (const how of ["play", "watch", "train"]) if (q.has(how)) app.begin(how === "play" ? "fight" : how);
+    // (for screenshots: ?steps=N runs N sixtieths of a second first, ?do=90:high_kick,150:hop gives orders on the way, ?hold stops there)
+    const orders = (q.get("do") || "").split(",").filter(Boolean).map((s) => s.split(":"));
+    const steps = Number(q.get("steps")) || 0;
+    for (let i = 0; i < steps; i++) {
+      for (const [at, name, arrow] of orders) if (Number(at) === i) { if (name === "rush") f.fighters[0].focus = 1; f.command(name, { arrow: arrow || null }); }
+      app.step(1 / 60); app.t += 1 / 60;
+      if (i > steps - 40) app.picture(1 / 60);
+    }
+    if (q.has("hold")) { app.step = () => {}; const p = app.picture.bind(app); app.picture = () => p(0); }
+    app.run();
+  } catch (e) { oops(e); throw e; }
+</script>
+</body>
+</html>

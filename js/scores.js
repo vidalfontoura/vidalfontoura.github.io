@@ -32,7 +32,7 @@
   const CSS = `
     #scores { position: fixed; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; background: rgba(0,6,4,.88); touch-action: none;
       font: bold clamp(11px, calc(var(--high, 1vh) * 3.9), 18px)/1.5 Menlo, Consolas, monospace; color: #d6ffe6; -webkit-user-select: none; user-select: none; }
-    #scores[hidden], #scores-open[hidden] { display: none; }
+    #scores[hidden], #scores-open[hidden], #to-fight[hidden] { display: none; }
     #scores button, #scores-open { font: inherit; color: #d6ffe6; background: rgba(5,20,16,.6); border: 1.5px solid rgba(125,255,178,.55); border-radius: .6em; padding: .35em .8em;
       cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
     #scores button.on { background: #7dffb2; color: #00180c; }
@@ -54,7 +54,9 @@
     #scores td { padding: 0 .6em; white-space: pre; }
     #scores td:nth-child(1), #scores td:nth-child(4) { text-align: right; }
     #scores tr.me { color: #ffd35c; background: rgba(255,211,92,.12); }
-    #scores-open { position: fixed; right: 12px; top: 158px; font: bold 12px Menlo, Consolas, monospace; padding: .7em 1em; }`;
+    #scores-open { position: fixed; right: 12px; top: 158px; font: bold 12px Menlo, Consolas, monospace; padding: .7em 1em; }
+    #to-fight { position: fixed; right: 12px; top: 204px; font: bold 12px Menlo, Consolas, monospace; padding: .7em 1em; text-decoration: none; color: #ffd0e4; background: rgba(24,4,16,.6); border: 1.5px solid rgba(255,90,165,.75); border-radius: .6em; }
+    #to-fight:hover, #to-fight:focus-visible { color: #fff; box-shadow: 0 0 16px rgba(255,90,165,.7); }`;
   const el = (tag, cls, ...inside) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...inside); return e; };
   const button = (label, cls, f) => { const b = el("button", cls, label); b.type = "button"; b.tabIndex = -1; b.addEventListener("click", f); return b; };
   const flag = (c) => (c ? String.fromCodePoint(...[...c].map((l) => 0x1f1a5 + l.charCodeAt(0))) : "  ");
@@ -63,7 +65,10 @@
   const panel = el("div"), opener = button("SCORES", "", () => open_board());
   panel.id = "scores"; panel.hidden = true;
   opener.id = "scores-open"; opener.hidden = true;
-  document.body.append(opener, panel);
+  const fight = document.createElement("a");                     // (the other game: fight.html)
+  fight.id = "to-fight"; fight.href = "fight.html"; fight.textContent = "THE FIGHT"; fight.hidden = true;
+  fight.addEventListener("click", () => { try { if (window.umami) window.umami.track("to the fight"); } catch (e) { /* (only stats) */ } });
+  document.body.append(opener, fight, panel);
 
   let keys = null, opened = 0, was_paused = null;
   const over = () => ["wipeout", "delivered"].includes(window.app.game.state);
@@ -183,7 +188,7 @@
     if (!app || !app.game) return;
     const g = app.game;
     const hide = !(panel.hidden && !app.held && (over() || g.carried));
-    if (opener.hidden !== hide) opener.hidden = hide;
+    if (opener.hidden !== hide) fight.hidden = opener.hidden = hide;
     if (ride && ride.game !== g) ride = null;
     if (!ride && g.state === "ride" && !g.carried && !app.from) {        // (practice from a later stage does not count)
       ride = { game: g, seconds: 0, id: ask("/rides", { difficulty: g.difficulty, device: app.touch && app.touch.on ? "touch" : "keyboard", version: VERSION }).then((b) => b.ride).catch(() => null) };
