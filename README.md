@@ -22,3 +22,4 @@ On a phone: drag sideways to steer, up and down for speed, tap to ride off; butt
 Ride up the gold ramps of the ramp trucks and off the top; take the magenta ramps onto the
 overpasses and the cyan ones across to the bridge. Drop a music file of your own on the game to
 ride to it.
+Visits are counted anonymously and without cookies, with [Umami](https://umami.is) (`js/stats.js`).
