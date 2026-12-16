@@ -69,9 +69,9 @@
       kick: [boom(0.32, 150, 42, 0.16), 0.5, 0],
       snare: [mix([env(highpass(noise(0.25, rng), 1100), { attack: 0.001, decay: 0.12 }), 0.8], [boom(0.15, 240, 150, 0.06), 0.7]), 0.2, 0],
       hat: [env(highpass(noise(0.06, rng), 6000), { attack: 0.001, decay: 0.03 }), 0.07, 0],
-      open: [env(highpass(noise(0.22, rng), 5200), { attack: 0.001, decay: 0.11 }), 0.13, 0],
-      clap: [mix(...[0, 0.011, 0.024].map((at) => [env(highpass(lowpass(noise(0.2, rng), 5200), 900), { attack: 0.001, decay: at ? 0.09 : 0.012 }), 0.7, at])), 0.24, 0],
-      rise: [map(highpass(noise(1.6, rng), 1800), (v, t) => v * (t / 1.6) ** 2), 0.16, 0],
+      open: [env(lowpass(highpass(noise(0.12, rng), 6500), 9500), { attack: 0.002, decay: 0.04 }), 0.045, 0],
+      clap: [mix(...[0, 0.011, 0.024].map((at) => [env(highpass(lowpass(noise(0.2, rng), 5200), 900), { attack: 0.001, decay: at ? 0.05 : 0.012 }), 0.7, at])), 0.09, 0],
+      tom: [boom(0.22, 230, 95, 0.1), 0.3, 0],
     };
   }
 
@@ -330,7 +330,7 @@
       for (const [osc, ratio] of this.cylinders) this.glide(osc.frequency, f * ratio, 0.05);
       this.glide(this.exhaust.frequency, 260 + 900 * revs + 700 * pull + 400 * s, 0.08);
       this.glide(this.engine.gain, over ? 0.05 * s : idling * (0.055 + 0.03 * s + 0.03 * pull), 0.1);
-      this.glide(this.wind.gain, 0.13 * s * s * (flying ? 1.6 : 1), 0.15);
+      this.glide(this.wind.gain, 0.07 * s * s * (flying ? 1.6 : 1), 0.15);
       this.glide(this.gust.frequency, (350 + 1100 * s) * rate, 0.15);
 
       // The chasers: louder as they close in, on the side they are.
@@ -357,7 +357,7 @@
         if (near > (train ? train[1] : 0)) train = [v, near];
       }
       if (dark || !train) follow(this.growl, dark, 0.3, dark && dark[0].kind === "rogue" ? 34 + 3 * Math.sin(g.t * 9) : 47);
-      else follow(this.growl, train, 0.34, 29 + 2 * Math.sin(g.t * 23) + Math.abs(train[0].speed - g.speed * g.dir) * 0.4);
+      else follow(this.growl, train, 0.2, 29 + 2 * Math.sin(g.t * 23) + Math.abs(train[0].speed - g.speed * g.dir) * 0.4);
 
       this.play_track(rate, over);
       this.glide(this.tune.gain, !this.music || this.track ? 0 : over ? 0.25 : 0.75, 0.4);
@@ -393,31 +393,29 @@
       if (BASS[i] != null) this.note("sawtooth", hz(root + BASS[i] - 12) * rate, at, long * 0.95, { level: 0.24, cut: riding ? 620 + 380 * (bar / BARS) : 300 });
       if (i === 0) this.note("sawtooth", chord.map((n) => hz(n - 12) * rate), at, long * 15, { level: 0.022, cut: 900, attack: 0.15 });
       if (!riding) return;
-      // the last bar builds up: no kick in its second half, a roll of snares, a rush of noise
+      // the last bar builds up: no kick in its second half, a run on the toms
       const last = bar === BARS - 1, gone = last && i >= 8;
       if (i % 4 === 0 && !gone) { this.sample("kick", at, this.tune); this.duck(at, long); }
       if (i === 14 && bar % 4 === 1) this.sample("kick", at, this.tune);
-      if (i % 8 === 4 && !gone) { this.sample("snare", at, this.tune); this.sample("clap", at, this.tune); }
-      if (gone && (i % 2 === 0 || i >= 12)) this.sample("snare", at, this.tune);
-      if (bar % 8 === 7 && i === 0) this.sample("rise", at, this.tune);
+      if (i % 8 === 4 && !gone) this.sample("clap", at, this.tune);
+      if (gone && (i % 2 === 0 || i >= 12)) this.sample("tom", at, this.tune);
       if (i % 4 === 2) this.sample("open", at, this.tune);
-      else if (bar >= 2 || chased) this.sample("hat", at, this.tune);
       // the acid line: its filter opens and closes over eight bars
       if ((bar >= 4 || chased) && ACID[i] != null) {
         const open = 0.5 - 0.5 * Math.cos(2 * Math.PI * step / 128);
-        this.note("sawtooth", hz(root + 12 + ACID[i]) * rate, at, long * (i % 4 === 3 ? 1.5 : 0.85), { level: i % 4 === 2 ? 0.1 : 0.075, cut: 380 + 2300 * open, q: 13 });
+        this.note("sawtooth", hz(root + 12 + ACID[i]) * rate, at, long * (i % 4 === 3 ? 1.5 : 0.85), { level: i % 4 === 2 ? 0.1 : 0.075, cut: 340 + 1500 * open, q: 7 });
       }
       // the stabs, two saws a little out of tune
       if ((bar >= 8 || chased) && STABS[bar % 2].includes(i))
-        this.note("sawtooth", chord.flatMap((n) => [hz(n) * 0.994 * rate, hz(n) * 1.007 * rate]), at, long * 1.1, { level: 0.034, cut: 3200, q: 1 });
+        this.note("sawtooth", chord.flatMap((n) => [hz(n) * 0.994 * rate, hz(n) * 1.007 * rate]), at, long * 1.1, { level: 0.034, cut: 2600, q: 1 });
       if (chased && bar % 4 >= 2) this.note("square", hz(chord[ARP[step % 8]] + 12) * rate, at, long * 0.6, { level: 0.028, cut: 3000 });
     }
 
     // Everything but the drums dips under each kick and swells back: the pump.
     duck(at, long) {
       const g = this.pump.gain;
-      g.setValueAtTime(0.35, at);
-      g.setTargetAtTime(1, at + 0.02, long * 0.85);
+      g.setTargetAtTime(0.4, at, 0.006);                  // (not all at once: that clicks)
+      g.setTargetAtTime(1, at + 0.035, long * 0.85);
     }
 
     note(type, frequency, at, seconds, { level, cut, attack = 0.005, q = 2 }) {
