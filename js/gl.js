@@ -187,7 +187,7 @@
     }`;
   const FINAL_FS = SAFE + `
     uniform sampler2D u_scene; uniform sampler2D u_bloom0; uniform sampler2D u_bloom1; uniform sampler2D u_bloom2;
-    uniform float u_slow; uniform float u_time; uniform float u_flash; uniform float u_hurt; uniform vec2 u_res;
+    uniform float u_slow; uniform float u_time; uniform float u_flash; uniform float u_hurt; uniform vec2 u_res; uniform float u_day;
     in vec2 v_uv; out vec4 o;
     float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
@@ -205,15 +205,15 @@
       // (the glow evens out where it is already strong, so that it does not hide the road)
       bloom = safe(bloom);
       c += bloom * 0.5 / (1.0 + 0.45 * max(bloom.r, max(bloom.g, bloom.b)));
-      c = aces(c * 1.1);
+      c = aces(c * mix(1.1, 1.5, u_day));
       // Slow motion: the colour drains toward a cold green, the code's own.
       float l = dot(c, vec3(0.299, 0.587, 0.114));
       c = mix(c, vec3(l * 0.55, l * 1.1, l * 0.75), u_slow * 0.55);
       c += u_flash * 0.7 * vec3(1.0, 0.92, 0.8);
       c = mix(c, c * vec3(1.6, 0.35, 0.35), u_hurt * 0.5);
       float vig = 1.0 - smoothstep(0.25, 0.95, length(d * vec2(1.15, 1.0)) * (1.0 + 0.5 * u_slow));
-      c *= mix(1.0, vig, 0.8);
-      c *= 0.94 + 0.06 * sin(uv.y * u_res.y * 3.14159);              // faint scan lines
+      c *= mix(1.0, vig, mix(0.8, 0.3, u_day));
+      c *= mix(0.94, 0.98, u_day) + mix(0.06, 0.02, u_day) * sin(uv.y * u_res.y * 3.14159);              // faint scan lines
       c += (hash(uv * u_res + u_time) - 0.5) * 0.035;                   // film grain
       o = vec4(c, 1.0);
     }`;
@@ -291,7 +291,7 @@
       gl.blitFramebuffer(0, 0, this.w, this.h, 0, 0, this.w, this.h, gl.COLOR_BUFFER_BIT, gl.LINEAR);
       let src = this.scene;
       this.levels.forEach(([a, b], i) => {
-        if (i === 0) this.pass(this.bright, a, src, (u) => gl.uniform1f(u.u_threshold, 0.7));
+        if (i === 0) this.pass(this.bright, a, src, (u) => gl.uniform1f(u.u_threshold, fx.day ? 1.35 : 0.7));
         else this.pass(this.blur, a, src, (u) => gl.uniform2f(u.u_step, 0.5 / src.w, 0));
         this.pass(this.blur, b, a, (u) => gl.uniform2f(u.u_step, 1 / a.w, 0));
         this.pass(this.blur, a, b, (u) => gl.uniform2f(u.u_step, 0, 1 / a.h));
@@ -309,6 +309,7 @@
         gl.uniform1f(u.u_time, fx.time % 100);
         gl.uniform1f(u.u_flash, fx.flash);
         gl.uniform1f(u.u_hurt, fx.hurt);
+        gl.uniform1f(u.u_day, fx.day || 0);
         gl.uniform2f(u.u_res, this.w, this.h);
       });
       gl.activeTexture(gl.TEXTURE0);

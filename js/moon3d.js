@@ -114,7 +114,13 @@
       float whirl = fbm(w * 2.2 + vec3(0.0, 0.0, r * 5.0 + u_time * 1.3));
       vec2 p = v_p + w.xy * (whirl - 0.5) * 0.16 * smoothstep(0.15, 0.9, r);
       vec3 view;
-      if (u_to > 1.5) {                                        // Mars: a dusty evening, a blue glow round the sun, its two moons
+      if (u_to > 2.5) {                                        // the ponies: a blue sky, green hills, a rainbow
+        view = mix(vec3(0.42, 0.7, 1.0), vec3(0.04, 0.24, 0.9), smoothstep(-0.2, 0.7, p.y));
+        view = mix(view, vec3(1.0), smoothstep(0.55, 0.7, mnoise(p * vec2(4.0, 8.0) + u_time * 0.1)) * 0.8);
+        float b = (length(p - vec2(0.0, -0.35)) - 0.62) / 0.035;
+        if (b > 0.0 && b < 6.0) view = mix(view, b < 1.0 ? vec3(0.55, 0.2, 0.9) : b < 2.0 ? vec3(0.1, 0.4, 1.0) : b < 3.0 ? vec3(0.15, 0.8, 0.2) : b < 4.0 ? vec3(1.0, 0.9, 0.1) : b < 5.0 ? vec3(1.0, 0.5, 0.05) : vec3(1.0, 0.1, 0.1), 0.85);
+        if (p.y < -0.16 + 0.08 * sin(p.x * 5.0 + 1.0)) view = vec3(0.2, 0.55, 0.07) * (0.7 + 0.5 * mnoise(p * 9.0));
+      } else if (u_to > 1.5) {                                        // Mars: a dusty evening, a blue glow round the sun, its two moons
         float s = length(p - vec2(0.12, -0.02));
         view = mix(vec3(0.5, 0.22, 0.1), vec3(0.07, 0.025, 0.02), smoothstep(-0.15, 0.75, p.y)) + vec3(0.2, 0.45, 0.9) * exp(-s * s * 14.0) * 0.8 + vec3(2.0) * smoothstep(0.06, 0.045, s);
         view = mix(view, vec3(0.5, 0.42, 0.36), smoothstep(0.075, 0.065, length((p - vec2(-0.3, 0.42)) * vec2(0.8, 1.0))));
@@ -332,7 +338,7 @@
     if (!g.portals) return;
     this.build_portal(g);
     if (!this.moon) return;
-    const start = g.world_from(g.y), PLAN = PLANS[this.world], mars = this.world === "mars";
+    const start = g.world_from(g.y), PLAN = PLANS[this.world], mars = this.world === "mars", ponies = this.world === "ponies";
     const [lo, hi] = this.range, B = this.B, road = g.road || 0, high = this.view === "above";
     this.r = 0;
     // the colony: plots of land either side (on the right, beyond the bridge)
@@ -351,7 +357,7 @@
       this.stand(this.model("rock"), frame(p, [Math.sin(k), 0, Math.cos(k)]), { k: s, floor: p[1] - 1 });
     }
     for (let y = Math.floor(lo / 18) * 18; y < hi; y += 18) {                                      // lamps along the road, and their light on it
-      if (g.in_tunnel(y, 2)) continue;
+      if (ponies || g.in_tunnel(y, 2)) continue;
       const f = this.forward(g, y), p = this.P(g, -0.55, y, 0, 0), F = frame(p, f);
       if (!high) this.stand(this.model("post"), F, { floor: p[1] - 1 });
       this.dot(at(F, 0.85, 3.28, 0), [1.0, 1.25, 1.5], 1.3, 0.45);
@@ -373,9 +379,10 @@
     // dust thrown up behind the wheel, falling slowly
     if (g.air <= 0 && !g.top && g.state === "ride") for (let i = 0; i < 12; i++) {
       const a = (g.t * 1.3 + i / 12) % 1, w = chance(i, Math.floor(g.t * 1.3 + i / 12)) - 0.5;
-      this.dot(this.P(g, g.x + w * (0.15 + a * 0.5), g.y - g.dir * (0.5 + a * 3.4), 0.05 + Math.sin(a * Math.PI) * (0.25 + 0.3 * Math.abs(w))), mars ? [0.75, 0.32, 0.12] : [0.5, 0.52, 0.58], 0.28 + a * 0.5, 0.16 * (1 - a));
+      this.dot(this.P(g, g.x + w * (0.15 + a * 0.5), g.y - g.dir * (0.5 + a * 3.4), 0.05 + Math.sin(a * Math.PI) * (0.25 + 0.3 * Math.abs(w))), ponies ? [0.2, 0.18, 0.14] : mars ? [0.75, 0.32, 0.12] : [0.5, 0.52, 0.58], 0.28 + a * 0.5, 0.16 * (1 - a));
     }
     if (mars && this.build_mars) this.build_mars(g);
+    if (ponies && this.build_ponies) this.build_ponies(g);
     this.r = null;
   };
 
@@ -435,7 +442,7 @@
     gl.useProgram(this.gate.p);
     gl.uniformMatrix4fv(u.u_vp, false, vp);
     gl.uniform3fv(u.u_mid, mid); gl.uniform3fv(u.u_r, r); gl.uniform1f(u.u_size, size);
-    gl.uniform1f(u.u_time, t); gl.uniform1f(u.u_to, { earth: 0, moon: 1, mars: 2 }[g.y >= gate.y ? gate.from : gate.to]);
+    gl.uniform1f(u.u_time, t); gl.uniform1f(u.u_to, { earth: 0, moon: 1, mars: 2, ponies: 3 }[g.y >= gate.y ? gate.from : gate.to]);
     gl.bindVertexArray(this.skyquad);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.bindVertexArray(null);

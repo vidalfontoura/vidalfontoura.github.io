@@ -154,6 +154,9 @@
     { name: "Mars", world: "mars", bends: 1.2, length: 1300, traffic: 8, police: 3, federal: 2, rogue: true, every: 5.5,
       oncoming: 1, trucks: 0.25, obstacles: [46, 74], walls: true, blurb: "Aliens chase you on foot, predators come from the front!",
       devils: [5.0, 9.0], storms: [13, 20], predators: [11, 18] },
+    { name: "Ponyland", world: "ponies", bends: 1.0, length: 1300, traffic: 9, police: 3, federal: 1, rogue: true, every: 6.0,
+      oncoming: 1, trucks: 0.2, obstacles: [48, 78], walls: true, blurb: "Ponies! Ride under a rainbow to get a heart back.",
+      rainbows: 260 },
   ];
 
   // Other worlds: through a portal across the road, which opens as the bike gets near; jumps last longer
@@ -310,6 +313,7 @@
       this.unders = []; this.portals = []; this.first_world = world_of(stage); this.plan_unders(); this.next_train = 0;
       this.meteors = []; this.next_meteor = 5.0; this.portal_seen = false;      // meteors on their way down: { x, y, t: seconds left }
       this.devils = []; this.next_devil = 4.0; this.next_predator = 8.0;        // dust devils: { x, y, t, from: its own beginning }
+      this.rainbows = []; this.next_rainbow = null; this.next_neigh = 2;      // where the rainbows stand: { y, past }
       this.storm = 0; this.storm_for = 0; this.next_storm = 9.0;      // how thick the sand is in the air: 0 .. 1
       // tunnels along the road: [where one starts, where it ends]
       this.tunnels = [];
@@ -729,6 +733,7 @@
       this.jumpers_step(world);
       this.meteors_step(world);
       this.mars_step(world);
+      this.ponies_step(world);
       const portal = this.portal_ahead();
       if (portal != null && portal < MOON.opens && !this.portal_seen) {
         this.portal_seen = true;
@@ -936,7 +941,7 @@
         this.takedowns += 1;
         this.earn(v.kind === "rogue" ? 2000 : v.kind === "federal" ? 800 : 500);
         this.gain("takedown");
-        this.say(v.kind === "rogue" ? "THE WHITE CAR IS DOWN!" : "TAKEDOWN!");
+        this.say(v.kind === "rogue" ? `${this.name_of("rogue")} IS DOWN!` : "TAKEDOWN!");
       } else if (v.kind === "predator") {
         this.takedowns += 1;
         this.earn(1200);
@@ -1291,7 +1296,8 @@
     world_at(y) { let w = this.first_world; for (const p of this.portals) if (y >= p.y) w = p.to; return w; }
     world_from(y) { let a = -1e9; for (const p of this.portals) if (y >= p.y) a = p.y; return a; }
     // (Mars has aliens for police)
-    name_of(kind) { return (this.world_at(this.y) === "mars" && { police: "ALIEN", federal: "ALIEN BRUTE" }[kind]) || HUNTER[kind].name; }
+    name_of(kind) { return (({ mars: { police: "ALIEN", federal: "ALIEN BRUTE" },
+                                ponies: { police: "PONY POLICE", federal: "DARK UNICORN", rogue: "THE WHITE UNICORN" } })[this.world_at(this.y)] || {})[kind] || HUNTER[kind].name; }
     // How much longer a jump of so many seconds lasts here (not in the glass tunnels: there is a roof).
     low_gravity(air) {
       const more = { moon: MOON.jump, mars: MARS.jump }[this.world_at(this.y)] || 1, lands = this.y + this.dir * this.speed * air * more;
@@ -1318,6 +1324,32 @@
       const lane = r.random() < 0.55 ? Math.trunc(this.x) : r.randrange(LANES);
       this.meteors.push({ x: lane + 0.5, y, t: MOON.fall });
       this.events.push(["whistle", lane + 0.5, "meteor"]);
+    }
+    // Rainbows over the road, one every so often: a heart back for going under one. And ponies neigh.
+    ponies_step(dt) {
+      this.rainbows = this.rainbows.filter((o) => o.y > this.y - 40);
+      if (!this.spec.rainbows || this.world_at(this.y) !== this.spec.world) return;
+      if (this.next_rainbow == null) this.next_rainbow = this.y + 150;
+      if (this.y + 130 > this.next_rainbow) {
+        if (this.in_tunnel(this.next_rainbow, 14)) this.next_rainbow += 20;
+        else if (this.next_rainbow < this.y0 + this.spec.length - 20) {
+          this.rainbows.push({ y: this.next_rainbow, past: false });
+          this.next_rainbow += this.spec.rainbows;
+        }
+      }
+      for (const o of this.rainbows) if (!o.past && this.road === 0 && this.dir > 0 && this.y >= o.y) {
+        o.past = true;
+        const hurt = this.health < this.max_health;
+        this.health = Math.min(this.max_health, this.health + 1);
+        this.earn(500);
+        this.events.push(["shimmer", this.x, "rainbow"]);
+        this.say(hurt ? "RAINBOW! A HEART BACK" : "RAINBOW! +500");
+      }
+      this.next_neigh -= dt;
+      if (this.next_neigh > 0) return;
+      this.next_neigh = this.rng.uniform(3, 7);
+      const near = this.vehicles.find((v) => Math.abs(v.y - this.y) < 14 && !v.obstacle && (v.kind === "car" || isHunter(v.kind)));
+      if (near) this.events.push(["whistle", near.x, "neigh"]);
     }
     // Sandstorms come and go; dust devils wander across the road, and throw the bike if it meets one.
     mars_step(dt) {
@@ -1501,7 +1533,7 @@
       if (world_of(this.stage) !== world_of(this.stage - 1)) {
         this.messages = this.messages.filter(([t]) => !t.includes("PORTAL"));
         this.next_meteor = 5.0; this.next_devil = 4.0; this.next_storm = 9.0; this.next_predator = 8.0;
-        this.meteors = [];
+        this.meteors = []; this.next_rainbow = null;
         this.events.push(["shimmer", this.x, "through"]);
       }
       this.earn(1000);
@@ -1712,7 +1744,7 @@
           this.vehicles.push(g);
         }
         this.events.push(["shimmer", v.x, "ghosts"]);
-        this.say("THE WHITE CAR SPLITS: GHOSTS!", { seconds: 1.8 });
+        this.say(`${this.name_of("rogue")} SPLITS: GHOSTS!`, { seconds: 1.8 });
       }
       this.next_hunter -= dt;
       const count = (kind) => chasers.filter((v) => v.kind === kind).length;
@@ -1736,7 +1768,7 @@
       const free = this.under_at(this.y) ? this.free_tracks() : [];
       const lane = free.length ? this.rng.choice(free) : this.rng.randrange(Math.min(this.spec.oncoming, LANES - 1), LANES);
       this.vehicles.push(new Vehicle(kind, lane + 0.5, this.y - 13, this.speed + HUNTER[kind].catch));
-      this.say(kind !== "rogue" ? `${this.name_of(kind)} BEHIND` : "THE WHITE CAR!", { seconds: 2.0 });
+      this.say(kind !== "rogue" ? `${this.name_of(kind)} BEHIND` : `${this.name_of("rogue")}!`, { seconds: 2.0 });
       if (kind === "rogue") this.events.push(["gong", this.x, "rogue"]);
     }
 
@@ -1839,7 +1871,7 @@
         }
       } else {
         h.state = "back"; h.timer = 1.3; h.vx = away * 1.6; h.aiming = 0; h.rounds = 0;
-        if (near) { this.earn(200); this.say(o.kind === "train" ? "THEY HIT A TRAIN!" : "THEY HIT A CAR!"); }
+        if (near) { this.earn(200); this.say(o.kind === "train" ? "THEY HIT A TRAIN!" : this.world_at(this.y) === "ponies" ? "THEY HIT A PONY!" : "THEY HIT A CAR!"); }
       }
     }
 

@@ -25,7 +25,7 @@
   // The letters over the way underground, five dots by five.
   const LETTERS = { S: [" ####", "#", " ###", "    #", "####"], U: ["#   #", "#   #", "#   #", "#   #", " ###"], B: ["####", "#   #", "####", "#   #", "####"],
     W: ["#   #", "#   #", "# # #", "## ##", "#   #"], A: [" ###", "#   #", "#####", "#   #", "#   #"], Y: ["#   #", " # #", "  #", "  #", "  #"],
-    E: ["#####", "#", "####", "#", "#####"], X: ["#   #", " # #", "  #", " # #", "#   #"], I: [" ###", "  #", "  #", "  #", " ###"], L: ["#", "#", "#", "#", "#####"], N: ["#   #", "##  #", "# # #", "#  ##", "#   #"], C: [" ####", "#", "#", "#", " ####"], M: ["#   #", "## ##", "# # #", "#   #", "#   #"], R: ["####", "#   #", "####", "#  #", "#   #"], T: ["#####", "  #", "  #", "  #", "  #"] };
+    E: ["#####", "#", "####", "#", "#####"], X: ["#   #", " # #", "  #", " # #", "#   #"], I: [" ###", "  #", "  #", "  #", " ###"], L: ["#", "#", "#", "#", "#####"], N: ["#   #", "##  #", "# # #", "#  ##", "#   #"], C: [" ####", "#", "#", "#", " ####"], M: ["#   #", "## ##", "# # #", "#   #", "#   #"], R: ["####", "#   #", "####", "#  #", "#   #"], T: ["#####", "  #", "  #", "  #", "  #"], P: ["####", "#   #", "####", "#", "#"], O: [" ###", "#   #", "#   #", "#   #", " ###"], D: ["####", "#   #", "#   #", "#   #", "####"] };
   const rgb = (name, k = 1) => (COSTUME[name] || [800, 800, 800]).map((c) => (c / 1000) * k);
   const GREEN = [0.25, 1.0, 0.55];
   const TAIL = [3.2, 0.12, 0.08], HEAD = [3.0, 2.9, 2.5];
@@ -58,11 +58,19 @@
     void main() { v_pos = (u_m * vec4(a_pos, 1.0)).xyz; v_nrm = mat3(u_m) * a_nrm; v_col = a_col; v_emit = a_emit; v_box = a_box; v_mat = a_mat; gl_Position = u_vp * vec4(v_pos, 1.0); }`;
   const LIT_FS = `
     uniform vec3 u_eye; uniform vec3 u_fog; uniform vec3 u_light; uniform float u_fogd; uniform vec3 u_sun;
-    uniform vec3 u_paint; uniform float u_on; uniform float u_floor; uniform vec3 u_lamp; uniform vec3 u_lampd; uniform float u_deep;
+    uniform vec3 u_paint; uniform float u_on; uniform float u_floor; uniform vec3 u_lamp; uniform vec3 u_lampd; uniform float u_deep; uniform float u_day;
     in vec3 v_pos; in vec3 v_nrm; in vec3 v_col; in vec3 v_emit; in vec3 v_box; in float v_mat; out vec4 o;
     float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+    // By day: the blue sky, the sun, and the meadow below.
+    vec3 daylight(vec3 r, float rough) {
+      float e = r.y, soft = 0.04 + 0.4 * rough;
+      vec3 sky = mix(vec3(0.5, 0.74, 1.0), vec3(0.06, 0.28, 0.92), smoothstep(0.0, 0.7, e));
+      sky += vec3(2.6, 2.4, 2.0) * pow(max(dot(r, u_light), 0.0), mix(220.0, 9.0, rough)) * mix(1.0, 0.25, rough);
+      return mix(vec3(0.16, 0.3, 0.1), sky, smoothstep(-soft, soft, e));
+    }
     // What a shiny surface reflects: the sunset sky above, the glowing grid below.
     vec3 env(vec3 r) {
+      if (u_day > 0.5) return daylight(r, 0.15);
       float e = r.y;
       vec3 sky = mix(u_fog * 1.5, vec3(0.03, 0.0, 0.07), smoothstep(0.0, 0.45, e));
       sky += vec3(0.9, 0.22, 0.55) * exp(-abs(e) * 12.0) * 0.55;
@@ -76,6 +84,7 @@
     // What the detailed models reflect: the glow along the horizon, the dark road, and lamps over the
     // road whose light slides along the bodywork as they go by. rough: how blurred.
     vec3 around(vec3 r, float rough) {
+      if (u_day > 0.5) return daylight(r, rough);
       float e = r.y;
       vec3 band = mix(vec3(0.62, 0.2, 0.5), vec3(0.16, 0.3, 0.34), u_deep);
       vec3 sky = mix(band * 0.55, mix(vec3(0.035, 0.025, 0.1), vec3(0.02, 0.03, 0.035), u_deep), smoothstep(0.0, 0.55 + 0.4 * rough, e));
@@ -101,9 +110,10 @@
       vec3 warm = vec3(1.0, 0.42, 0.45) * 0.55 * (1.0 - u_deep);
       vec3 light = cool * max(dot(n, u_light), 0.0) + warm * max(dot(n, u_sun), 0.0)
                  + mix(vec3(0.05, 0.09, 0.08), mix(vec3(0.24, 0.18, 0.3), vec3(0.2, 0.24, 0.25), u_deep), n.y * 0.5 + 0.5);
+      if (u_day > 0.5) light = vec3(0.95, 0.86, 0.7) * max(dot(n, u_light), 0.0) + mix(vec3(0.2, 0.27, 0.13), vec3(0.34, 0.46, 0.62), n.y * 0.5 + 0.5);
       // the lamp of the bike, on what is ahead of it
       vec3 d = v_pos - u_lamp; float far = length(d); d /= max(far, 1e-3);
-      float beam = smoothstep(0.86, 0.985, dot(d, u_lampd)) * 1.5 / (1.0 + 0.05 * far * far) * smoothstep(0.1, 0.6, far);
+      float beam = smoothstep(0.86, 0.985, dot(d, u_lampd)) * 1.5 * (1.0 - u_day) / (1.0 + 0.05 * far * far) * smoothstep(0.1, 0.6, far);
       light += vec3(1.0, 0.95, 0.82) * beam * max(dot(n, -d), 0.0);
       float p = 2.0 / max(rough * rough * rough * rough, 2e-4);
       vec3 glint = cool * pow(max(dot(n, normalize(u_light + V)), 0.0), p) + vec3(1.0, 0.95, 0.82) * beam * pow(max(dot(n, normalize(V - d)), 0.0), p);
@@ -143,6 +153,7 @@
       c = v_col * (0.16 + 0.75 * diff) + (v_col + mix(vec3(0.1, 0.35, 0.2), vec3(0.08, 0.16, 0.3), u_deep)) * rim * 0.55 * (1.0 - v_mat * 0.6)
           + vec3(0.6, 0.8, 1.0) * spec * (0.5 + 2.5 * v_mat);
       c += v_col * max(-n.y, 0.0) * mix(vec3(0.05, 0.25, 0.12), vec3(0.06, 0.11, 0.2), u_deep);        // the grid's green glow from below
+      if (u_day > 0.5) c = v_col * (vec3(1.25, 1.13, 0.92) * diff + mix(vec3(0.26, 0.35, 0.17), vec3(0.45, 0.6, 0.82), n.y * 0.5 + 0.5));
       if (v_mat > 0.0) {                                           // gloss: paint, chrome, glass
         float fres = 0.04 + 0.96 * pow(facing, 5.0);
         c = mix(c, env(reflect(-V, n)) * (0.6 + 0.6 * v_mat), clamp(v_mat * (0.3 + 0.9 * fres), 0.0, 0.95));
@@ -150,6 +161,7 @@
       if (v_mat >= 2.0) c = made_of(n, V);
       c += v_emit * u_on;
       float f = 1.0 - exp(-dist * u_fogd);
+      if (u_day > 0.5) f *= 0.8;
       o = vec4(mix(c, u_fog, f * (length(v_emit) > 0.5 ? 0.45 : 1.0)), 1.0);
     }`;
 
@@ -184,6 +196,22 @@
       vec3 rust = mix(vec3(0.3, 0.085, 0.03), vec3(0.46, 0.2, 0.09), mnoise(p * 0.22) * 0.7 + mnoise(p * 2.7) * 0.3 * near);
       float sun = max(dot(n, normalize(vec3(0.25, 0.3, 0.9))), 0.0);
       return rust * (vec3(0.85, 0.75, 0.68) * sun + vec3(0.1, 0.07, 0.07));
+    }
+    // The ponies' meadow: grass in the sun, flowers, the shadows of the clouds going over it.
+    vec3 meadow(vec2 p, vec2 slope, float dist, float t) {
+      float near = exp(-dist * 0.035);
+      slope += (vec2(mnoise(p * 3.1), mnoise(p * 3.1 + 40.0)) - 0.5) * 0.5 * near;
+      vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
+      vec3 grass = mix(vec3(0.06, 0.27, 0.02), vec3(0.2, 0.43, 0.04), mnoise(p * 0.17) * 0.75 + 0.25 * mnoise(p * 1.3));
+      grass *= 0.86 + 0.28 * mnoise(p * vec2(19.0, 9.0)) * near + 0.14 * (1.0 - near);
+      vec2 cell = floor(p * 2.4), d = fract(p * 2.4) - 0.5 - (vec2(mh(cell + 3.0), mh(cell + 8.0)) - 0.5) * 0.6;
+      float kind = mh(cell + 21.0), many = smoothstep(0.45, 0.75, mnoise(p * 0.21 + 9.0));
+      vec3 petal = kind < 0.3 ? vec3(1.0, 0.95, 0.9) : kind < 0.55 ? vec3(1.0, 0.8, 0.08) : kind < 0.8 ? vec3(1.0, 0.32, 0.6) : vec3(0.6, 0.35, 1.0);
+      float bloom_ = step(0.94 - 0.5 * many, mh(cell)) * exp(-dist * 0.03);
+      grass = mix(grass, petal, bloom_ * smoothstep(0.2, 0.13, length(d)));
+      float sun = max(dot(n, normalize(vec3(-0.4, 0.8, 0.45))), 0.0);
+      float cloud = mix(0.62, 1.0, smoothstep(0.62, 0.42, mnoise(p * 0.035 + vec2(t * 0.03, t * 0.02))));
+      return grass * (vec3(1.15, 1.05, 0.82) * sun * cloud + vec3(0.2, 0.28, 0.36));
     }`;
 
   const GROUND_VS = `
@@ -220,10 +248,24 @@
         float e = 0.3, h = moonh(v_grid);
         vec2 slope = vec2((moonh(v_grid + vec2(e, 0.0)) - h) / (e * 1.4), (moonh(v_grid + vec2(0.0, e)) - h) / (e * 0.9));
         bool mars = u_moon > 1.5;
-        c = mars ? martian(v_grid * vec2(1.4, 0.9), slope, dist) : regolith(v_grid * vec2(1.4, 0.9), slope, dist);
+        if (u_moon > 2.5) c = meadow(v_grid * vec2(1.4, 0.9), slope, dist, u_time);
+        else c = mars ? martian(v_grid * vec2(1.4, 0.9), slope, dist) : regolith(v_grid * vec2(1.4, 0.9), slope, dist);
         // the road's light on the dust beside it
         float side = across < 0.0 ? -across : across < u_span ? across - u_lanes : 99.0;
-        c += c * (mars ? vec3(1.6, 0.9, 0.5) : vec3(1.3, 3.0, 5.1)) * exp(-side * 0.8);
+        if (u_moon < 2.5) c += c * (mars ? vec3(1.6, 0.9, 0.5) : vec3(1.3, 3.0, 5.1)) * exp(-side * 0.8);
+      } else if (u_moon > 2.5 && v_kind < 0.36) {
+        // The ponies' road: smooth and pale in the sun, a rainbow along each edge.
+        c = vec3(0.3, 0.29, 0.34) * (0.9 + 0.16 * mnoise(v_grid * vec2(9.0, 6.0)) * exp(-dist * 0.05) + 0.08 * mnoise(v_grid * 0.4));
+        float in_ = across < u_lanes * 0.5 ? across + 0.3 : u_lanes + 0.3 - across, band = in_ / 0.36 * 6.0;
+        if (band < 6.0) c = band < 1.0 ? vec3(0.95, 0.12, 0.14) : band < 2.0 ? vec3(1.0, 0.48, 0.06) : band < 3.0 ? vec3(1.0, 0.86, 0.12) : band < 4.0 ? vec3(0.18, 0.76, 0.22) : band < 5.0 ? vec3(0.12, 0.42, 0.98) : vec3(0.56, 0.22, 0.86);
+        float dash = step(0.5, fract(along / 2.6));
+        for (int i = 1; i < 8; i++) {
+          float x = float(i);
+          if (x >= u_lanes) break;
+          float l = smoothstep(0.045, 0.03, abs(across - x));
+          if (abs(x - (v_kind > 0.15 ? u_oncoming_b : v_kind > 0.05 ? u_oncoming_c : u_oncoming)) < 0.01) c = mix(c, vec3(1.0, 0.72, 0.05), l);
+          else c = mix(c, vec3(1.0), l * dash * 0.9);
+        }
       } else if (u_moon > 0.5 && v_kind < 0.36) {
         // The moon's highway: pale plates laid on the dust, ice-blue edges (on Mars, hot orange, and sand blown over it).
         bool mars = u_moon > 1.5;
@@ -808,7 +850,7 @@
       // (on the moon everything is drawn as the moon has it; in or out of it, a flash)
       const was = this.world;
       this.world = g.world_at ? g.world_at(g.y) : "earth";
-      const moon = this.world !== "earth", mars = this.world === "mars", storm = mars ? g.storm || 0 : 0;      // (moon: not on Earth)
+      const moon = this.world !== "earth", mars = this.world === "mars", ponies = this.world === "ponies", storm = mars ? g.storm || 0 : 0;      // (moon: not on Earth)
       if (was != null && was !== this.world && this.moon_of === g) this.flash = Math.max(this.flash, 0.4);
       this.moon = moon; this.moon_of = g;
 
@@ -913,8 +955,8 @@
       // Draw: sky, ground, solids, city wire, then the glows and dots on top (added light).
       const down = this.indoors ? 1 : 0;
       this.deep = this.deep == null || !(dt > 0) ? this.deep ?? down : this.deep + (down - this.deep) * (1 - Math.exp(-dt * 2.5));
-      const fog = mars ? [0.15 + 0.07 * storm, 0.06 + 0.035 * storm, 0.032 + 0.014 * storm] : moon ? [0.003, 0.005, 0.011] : [0.16, 0.03, 0.17].map((c, i) => c + ([0.01, 0.035, 0.05][i] - c) * this.deep);
-      const fogd = mars ? 0.0075 + 0.042 * storm : moon ? 0.0065 : 0.0055 + 0.006 * this.deep;
+      const fog = ponies ? [0.28, 0.52, 0.82] : mars ? [0.15 + 0.07 * storm, 0.06 + 0.035 * storm, 0.032 + 0.014 * storm] : moon ? [0.003, 0.005, 0.011] : [0.16, 0.03, 0.17].map((c, i) => c + ([0.01, 0.035, 0.05][i] - c) * this.deep);
+      const fogd = ponies ? 0.0042 : mars ? 0.0075 + 0.042 * storm : moon ? 0.0065 : 0.0055 + 0.006 * this.deep;
       this.post.begin();
       gl.clearColor(0, 0, 0, 1);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -924,7 +966,8 @@
       gl.depthMask(true);
 
       const sun = [0, 0.13, -1];                               // (fixed in the world: the north is the sunset)
-      if (mars && this.draw_mars_sky) this.draw_mars_sky(vp, eye, fog, fogd, t, storm);
+      if (ponies && this.draw_pony_sky) this.draw_pony_sky(vp, eye, fog, fogd, t);
+      else if (mars && this.draw_mars_sky) this.draw_mars_sky(vp, eye, fog, fogd, t, storm);
       else if (moon && this.draw_moon_sky) this.draw_moon_sky(vp, eye, fog, fogd, t);
       else {
       gl.useProgram(this.sky.p);
@@ -939,7 +982,7 @@
       }
 
       gl.useProgram(this.ground.p);
-      gl.uniform1f(this.ground.u.u_moon, mars ? 2 : moon ? 1 : 0); gl.uniform1f(this.ground.u.u_span, SPAN());
+      gl.uniform1f(this.ground.u.u_moon, ponies ? 3 : mars ? 2 : moon ? 1 : 0); gl.uniform1f(this.ground.u.u_span, SPAN());
       gl.uniformMatrix4fv(this.ground.u.u_vp, false, vp);
       gl.uniform3fv(this.ground.u.u_eye, eye);
       gl.uniform3fv(this.ground.u.u_fog, fog);
@@ -974,6 +1017,7 @@
       gl.uniform3fv(this.lit.u.u_sun, norm(sun));
       const bf = this.bike_frame(g), same = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
       gl.uniform3fv(this.lit.u.u_lamp, at(bf.F, 0, 0.5, 0.5)); gl.uniform3fv(this.lit.u.u_lampd, bf.F.f); gl.uniform1f(this.lit.u.u_deep, mars ? 0.4 : moon ? 1 : this.deep);
+      gl.uniform1f(this.lit.u.u_day, ponies ? 1 : 0);
       const plain = () => { gl.uniformMatrix4fv(this.lit.u.u_m, false, same); gl.uniform1f(this.lit.u.u_on, 1); gl.uniform1f(this.lit.u.u_floor, -1e4); };
       plain();
       if (!skip.includes('solid')) { this.solid.draw(); this.draw_models(); plain(); }
@@ -983,6 +1027,7 @@
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE);
       gl.depthMask(false);
+      gl.uniform1f(this.lit.u.u_day, 0);
       this.wires.draw();
       // (built once, round the origin: it goes along with the camera, across but not up)
       const far = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, eye[0], 0, eye[2], 1]);
@@ -1005,7 +1050,7 @@
       // A flash for each new big explosion.
       for (const b of g.blasts) if (!this.seen_blasts.has(b)) { this.seen_blasts.add(b); this.flash = Math.max(this.flash, 0.12 * b[3]); }
       if (!paused) this.flash = Math.max(0, this.flash - dt * 0.6);
-      this.post.end({ slow, time: t, flash: this.flash, hurt: g.hurt > 0 && g.state === "ride" ? Math.min(1, g.hurt) * 0.35 : 0 });
+      this.post.end({ slow, day: ponies ? 1 : 0, time: t, flash: this.flash, hurt: g.hurt > 0 && g.state === "ride" ? Math.min(1, g.hurt) * 0.35 : 0 });
       if (this.check_at && t > this.check_at) {
         this.check_at = null;
         const most = this.post.glowing();
@@ -1305,7 +1350,7 @@
             for (let k = 0; k < N; k++) {
               const a = (k / N) * Math.PI, b = ((k + 1) / N) * Math.PI;
               const p0 = at_arch(a, y, -0.03), p1 = at_arch(b, y, -0.03), q0 = at_arch(a, y + 0.25, -0.03), q1 = at_arch(b, y + 0.25, -0.03);
-              const ring = this.world === "mars" ? [2.2, 0.8, 0.25] : this.moon ? [0.5, 1.3, 2.2] : [1.6, 0.3, 2.2];
+              const ring = this.world === "ponies" ? [[1.3, 0.1, 0.12], [1.4, 0.6, 0.05], [1.3, 1.1, 0.1], [0.15, 1.0, 0.25], [0.1, 0.5, 1.4], [0.7, 0.2, 1.2]][((y / 6) % 6 + 6) % 6] : this.world === "mars" ? [2.2, 0.8, 0.25] : this.moon ? [0.5, 1.3, 2.2] : [1.6, 0.3, 2.2];
               B.tri(p0, p1, q1, ZERO, ring); B.tri(p0, q1, q0, ZERO, ring);
             }
           }
@@ -2124,8 +2169,8 @@
     };
     const pad = S;
     // Top left: the stage and how far to the exit.
-    if (touch) glow(`${g.spec.name.toUpperCase()}  ${g.stage + 1}/${STAGES.length}  ${g.road ? "bridge" : g.under_at(g.y) ? "subway" : { moon: "moon", mars: "mars" }[g.world_at(g.y)] || "highway"}`, pad, pad, "#7dffb2");
-    else glow(`MONA LISA OVERDRIVE · ${g.spec.name.toUpperCase()}   stage ${g.stage + 1}/${STAGES.length}   ${g.difficulty} (l)   ${g.road ? "on the bridge" : g.under_at(g.y) ? "underground" : { moon: "lunar highway", mars: "red highway" }[g.world_at(g.y)] || "highway"}`, pad, pad, "#7dffb2");
+    if (touch) glow(`${g.spec.name.toUpperCase()}  ${g.stage + 1}/${STAGES.length}  ${g.road ? "bridge" : g.under_at(g.y) ? "subway" : { moon: "moon", mars: "mars", ponies: "meadow" }[g.world_at(g.y)] || "highway"}`, pad, pad, "#7dffb2");
+    else glow(`MONA LISA OVERDRIVE · ${g.spec.name.toUpperCase()}   stage ${g.stage + 1}/${STAGES.length}   ${g.difficulty} (l)   ${g.road ? "on the bridge" : g.under_at(g.y) ? "underground" : { moon: "lunar highway", mars: "red highway", ponies: "rainbow road" }[g.world_at(g.y)] || "highway"}`, pad, pad, "#7dffb2");
     const leap = (g.vehicles || []).find((v) => v.kind === "leap" && !v.passed && (v.y - g.y) * (g.dir || 1) > 0 && (v.y - g.y) * (g.dir || 1) < 45);
     const liftr = (g.vehicles || []).find((v) => v.kind === "lift" && !v.passed && (v.y - g.y) * (g.dir || 1) > 0 && (v.y - g.y) * (g.dir || 1) < 50);
     if (liftr && g.state === "ride" && !g.lifting) {

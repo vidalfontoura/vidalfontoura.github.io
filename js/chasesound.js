@@ -56,6 +56,8 @@
       tunnel: [whoosh(rng, 1.1, 150, 900), 0.6, 3],
       portal: [tail(mix([swell(old.shimmer), 0.7], [bell(tone(2.0, 55, { f1: 165 })), 0.9], [whoosh(rng, 1.8, 120, 1400), 0.6]), { seconds: 1.0 }), 0.6, 7],
       through: [tail(mix([whoosh(rng, 1.4, 2600, 120), 1.0], [bell(tone(1.4, 330, { f1: 55 })), 0.8], [boom(0.9, 110, 30, 0.4), 0.7]), { seconds: 1.2 }), 0.7, 9],
+      neigh: [tail(bell(map(mix([square(1.0, 1150, { f1: 520 }), 0.35], [tone(1.0, 1180, { f1: 540 }), 0.8]), (v, t) => v * (0.55 + 0.45 * Math.sin(2 * Math.PI * (13 + 5 * t) * t)) * Math.min(1, t * 14))), { seconds: 0.5 }), 0.22, 4],
+      rainbow: [tail(mix(...[523, 659, 784, 1047, 1319].map((f, i) => [map(tone(1.1, f), (v, t) => (t < i * 0.07 ? 0 : v * Math.exp(-(t - i * 0.07) * 4.5))), 0.35])), { seconds: 1.0 }), 0.45, 6],
       devil: [bell(mix([whoosh(rng, 1.1, 300, 2000), 1.0], [map(tone(1.1, 180, { f1: 420 }), (v, t) => v * (0.5 + 0.5 * Math.sin(2 * Math.PI * 9 * t))), 0.5])), 0.5, 6],
       predator: [tail(bell(map(tone(1.0, 95, { f1: 70 }), (v, t) => v * (Math.sin(2 * Math.PI * 17 * t) > 0.1 ? 1 : 0.15))), { seconds: 0.9 }), 0.5, 7],      // a throaty clicking
       pounce: [mix([whoosh(rng, 0.5, 400, 2600), 0.9], [env(square(0.4, 160, { f1: 420 }), { attack: 0.02, decay: 0.3 }), 0.25]), 0.5, 7],
@@ -357,7 +359,8 @@
       };
       const police = nearest(["police"], 20), dark = nearest(["federal", "rogue"], 16);
       const close = police && police[1] > 0.6;             // (right behind you it yelps)
-      if (g.world_at(g.y) === "mars") follow(this.siren, police, 0.07, 520 + 260 * Math.sin(g.t * 2 * Math.PI * (close ? 9 : 6)) * Math.sin(g.t * 2.3));      // (aliens chitter)
+      if (g.world_at(g.y) === "ponies") follow(this.siren, police, 0.05, 700 + 140 * Math.sign(Math.sin(g.t * 2 * Math.PI * 1.5)));      // (a toy siren)
+      else if (g.world_at(g.y) === "mars") follow(this.siren, police, 0.07, 520 + 260 * Math.sin(g.t * 2 * Math.PI * (close ? 9 : 6)) * Math.sin(g.t * 2.3));      // (aliens chitter)
       else follow(this.siren, police, 0.11, 880 + 330 * Math.sin(g.t * 2 * Math.PI * (close ? 2.6 : 0.5)));
       let train = null;                                    // (a train rumbles all along its length)
       for (const v of g.vehicles) if (v.kind === "train") {

@@ -185,6 +185,22 @@
     this.standing = [];
   };
 
+  // Two bones from a to c (or as near as they reach), l1 and l2 long, their joint towards way; each hangs down its own -y.
+  function two_bones(F, a, c, l1, l2, way, put) {
+    let d = add(c, scale(a, -1)), l = Math.hypot(...d);
+    d = scale(d, 1 / l); l = Math.min(l, (l1 + l2) * 0.995);
+    const along = (l1 * l1 - l2 * l2 + l * l) / (2 * l), out = Math.sqrt(Math.max(0, l1 * l1 - along * along));
+    let w = add(way, scale(d, -dot3(way, d))); w = scale(w, 1 / (Math.hypot(...w) || 1));
+    const j = add(a, add(scale(d, along), scale(w, out))), end = add(a, scale(d, l));
+    [[a, j], [j, end]].forEach(([p, q], i) => {
+      const e = add(p, scale(q, -1)), u = scale(e, 1 / Math.hypot(...e));
+      let f = add(F.f, scale(u, -dot3(F.f, u)));
+      if (Math.hypot(...f) < 0.2) f = add(F.u, scale(u, -dot3(F.u, u)));
+      f = scale(f, 1 / Math.hypot(...f));
+      put(i, { o: p, u, f, r: cross3(f, u) });
+    });
+  }
+  X.colony.two_bones = two_bones;
   // One of them, at F, running: step how far its stride is along (1: a left and a right), down when it is dead.
   const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -195,23 +211,7 @@
     put("body", G);
     const neck = at(G, 0, 0.74 * k, 0.03 * k);
     put("head", dead ? { ...G, o: neck } : frame(neck, F.f, { pitch: -0.12 + 0.05 * Math.sin(turn * 2) - 0.6 * limp, roll: lean + 0.5 * limp * Math.sin(this.time * 20) }));
-    // two bones from a to c, their joint towards way
-    const pair = (a, c, names, way, side) => {
-      const l1 = BONE[names[0]] * k, l2 = BONE[names[1]] * k;
-      let d = add(c, scale(a, -1)), l = Math.hypot(...d);
-      const most = (l1 + l2) * 0.995; d = scale(d, 1 / l); l = Math.min(l, most);
-      const along = (l1 * l1 - l2 * l2 + l * l) / (2 * l), out = Math.sqrt(Math.max(0, l1 * l1 - along * along));
-      let w = add(way, scale(d, -dot3(way, d))); w = scale(w, 1 / (Math.hypot(...w) || 1));
-      const j = add(a, add(scale(d, along), scale(w, out))), end = add(a, scale(d, l));
-      const bone = (part, p, q) => {
-        const e = add(p, scale(q, -1)), u = scale(e, 1 / Math.hypot(...e));
-        let f = add(F.f, scale(u, -dot3(F.f, u)));
-        if (Math.hypot(...f) < 0.2) f = add(F.u, scale(u, -dot3(F.u, u)));
-        f = scale(f, 1 / Math.hypot(...f));
-        put(part, { o: p, u, f, r: cross3(f, u) }, side);
-      };
-      bone(names[0], a, j); bone(names[1], j, end);
-    };
+    const pair = (a, c, names, way, side) => two_bones(F, a, c, BONE[names[0]] * k, BONE[names[1]] * k, way, (i, G_) => put(names[i], G_, side));
     for (const s of [-1, 1]) {
       const p = (((step + (s > 0 ? 0.5 : 0)) % 1) + 1) % 1, hip = at(G, s * 0.1 * k * K.thin ** 0.5, -0.02 * k, 0), shoulder = at(G, s * 0.2 * k * K.thin, 0.54 * k, 0);
       if (dead) {
