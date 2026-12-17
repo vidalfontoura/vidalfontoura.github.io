@@ -91,7 +91,7 @@
       return Array.from({ length: M + 1 }, (_, j) => { const a = j / M * Math.PI * 2; return add(c.slice(0, 3), add(scale(r, Math.cos(a) * c[3]), scale(f, Math.sin(a) * c[4]))); });
     });
     P.unshift(P[0].map(() => pts[0].slice(0, 3))); P.push(P[0].map(() => pts[L].slice(0, 3)));
-    sheet(B, P, typeof m === "function" ? (i) => m((i - 0.5) / (L * N)) : m, { round: true });
+    sheet(B, P, typeof m === "function" ? (i, j) => m((i - 0.5) / (L * N), (j + 0.5) / M) : m, { round: true });
   }
   // Turned on a lathe about the x axis: profile [[x, r], ...], from angle a0 to a1 (0 straight up, front next).
   function lathe(B, c, prof, m, { N = 28, a0 = 0, a1 = Math.PI * 2 } = {}) {
@@ -337,7 +337,10 @@
 
   // --- the bike: a red Italian sport bike, its rider in black and its passenger in gold ---------------
   const AX = { front: 0.365, rear: -0.355, rf: 0.163, rr: 0.168 };
-  const LEATHER = plain([0.045, 0.045, 0.052], 0.36), ARMOUR = coat([0.05, 0.05, 0.058], 0.22), GOLDSUIT = plain([0.42, 0.27, 0.05], 0.36), GOLDARM = coat([0.62, 0.42, 0.09], 0.22);
+  const LEATHER = plain([0.045, 0.045, 0.052], 0.36), ARMOUR = coat([0.05, 0.05, 0.058], 0.22), GOLDARM = coat([0.9, 0.5, 0.04], 0.2);
+  // (the passenger's leathers: orange and yellow, black down the sides)
+  const G_ORANGE = plain([0.88, 0.2, 0.015], 0.36), G_YELLOW = plain([0.95, 0.58, 0.05], 0.36), G_BLACK = plain([0.03, 0.03, 0.035], 0.36);
+  const GOLDSUIT = (f, a) => { const side = Math.abs(Math.cos(a * Math.PI * 2)), w = f + 0.07 * Math.sin(a * Math.PI * 8); return side > 0.88 ? G_BLACK : w > 0.46 && w < 0.56 ? G_YELLOW : w > 0.56 && w < 0.6 ? G_BLACK : G_ORANGE; };
   const RED = coat([0.62, 0.012, 0.018], 0.08), CARBON = coat([0.02, 0.02, 0.024], 0.25);
 
   function helmet(B, x, y, z, r, shell, stripe) {
@@ -360,14 +363,16 @@
     limb(B, [[x, y - r * 0.75, z - r * 0.15, r * 0.55], [x, y - r * 1.5, z - r * 0.55, r * 0.6]], BLACK, { N: 2 });
   }
 
-  function bike_body(B) {
+  const YELLOW = coat([0.95, 0.55, 0.03], 0.1);
+  function bike_body(B, alone = false) {
     // the fairing: nose, flanks and belly in one, its belly black
     hull(B, [{ z: -0.13, y: 0.27, h: 0.1, w: 0.12, n: 3 }, { z: -0.05, y: 0.275, h: 0.2, w: 0.185, n: 3 }, { z: 0.05, y: 0.315, h: 0.31, w: 0.21, n: 3 }, { z: 0.14, y: 0.36, h: 0.34, w: 0.215, n: 2.8 },
              { z: 0.195, y: 0.425, h: 0.27, w: 0.212, n: 2.6 }, { z: 0.25, y: 0.475, h: 0.2, w: 0.21, n: 2.5 }, { z: 0.36, y: 0.498, h: 0.165, w: 0.19, n: 2.4 }, { z: 0.45, y: 0.492, h: 0.12, w: 0.14, n: 2.3 }, { z: 0.51, y: 0.476, h: 0.06, w: 0.075, n: 2.2 }, { z: 0.525, y: 0.47, h: 0.02, w: 0.03 }],
       ([x, y, z]) => {
         if (y < 0.2 + Math.max(0, z) * 0.15) return CARBON;
-        return RED;
-      }, { N: 40, M: 44 });
+        const slash = z * 0.8 + y - 0.5;                       // (stripes swept back along its flanks)
+        return slash > 0.0 && slash < 0.032 ? WHITE : slash > 0.044 && slash < 0.058 ? YELLOW : slash < -0.12 && slash > -0.14 ? WHITE : RED;
+      }, { N: 72, M: 60 });
     // the tank, the seat, the upswept tail
     hull(B, [{ z: -0.11, y: 0.515, h: 0.05, w: 0.1, n: 2.5 }, { z: -0.05, y: 0.545, h: 0.11, w: 0.165, n: 2.5 }, { z: 0.04, y: 0.563, h: 0.145, w: 0.2, n: 2.5 }, { z: 0.12, y: 0.565, h: 0.135, w: 0.195, n: 2.5 }, { z: 0.18, y: 0.555, h: 0.09, w: 0.15, n: 2.5 }, { z: 0.21, y: 0.55, h: 0.03, w: 0.07 }],
       ([x, y, z]) => (Math.abs(x) < 0.018 && y > 0.58 ? WHITE : RED), { N: 22, M: 28 });
@@ -434,6 +439,7 @@
     rod(B, [0, 0.555, -0.43], [0, 0.45, -0.5], 0.006, BLACK, 6);
     box(B, 0, 0.452, -0.502, 0.085, 0.056, 0.003, PLATE);
 
+    if (alone) return;
     // the rider, tucked in behind the screen
     const suit = (a, b) => (t) => (t < 0.2 || t > 0.9 ? b : a);
     limb(B, [[0, 0.535, -0.135, 0.085, 0.075], [0, 0.6, -0.095, 0.082, 0.07], [0, 0.69, -0.01, 0.1, 0.073], [0, 0.755, 0.075, 0.112, 0.07], [0, 0.79, 0.125, 0.06, 0.045]], LEATHER, { N: 7, M: 24 });
@@ -449,8 +455,11 @@
     }
     helmet(B, 0, 0.872, 0.172, 0.068, WHITE, coat([0.02, 0.02, 0.025], 0.1));
 
+    passenger(B);
+  }
+  function passenger(B) {
     // the passenger, holding on, the case on its back
-    limb(B, [[0, 0.595, -0.3, 0.082, 0.072], [0, 0.66, -0.285, 0.075, 0.062], [0, 0.745, -0.225, 0.09, 0.066], [0, 0.815, -0.16, 0.1, 0.06], [0, 0.85, -0.13, 0.055, 0.042]], GOLDSUIT, { N: 7, M: 24 });
+    limb(B, [[0, 0.595, -0.3, 0.082, 0.072], [0, 0.66, -0.285, 0.075, 0.062], [0, 0.745, -0.225, 0.09, 0.066], [0, 0.815, -0.16, 0.1, 0.06], [0, 0.85, -0.13, 0.055, 0.042]], GOLDSUIT, { N: 12, M: 40 });
     rod(B, [-0.078, 0.655, -0.287], [0.078, 0.655, -0.287], 0.012, BLACK, 6);
     for (const sd of [-1, 1]) {
       egg(B, sd * 0.097, 0.822, -0.155, 0.038, GOLDARM, 0.9);
@@ -474,7 +483,7 @@
     }
   }
 
-  X.kit = { coat, metal, glass, plain, lamp, sheet, hull, limb, box, rod, egg, car_wheel };
+  X.kit = { coat, metal, glass, plain, lamp, sheet, hull, limb, box, rod, egg, car_wheel, bike_body, bike_wheel, helmet, passenger, passenger_leg: leg, AX };
 
   // --- keeping and drawing them ------------------------------------------------------------------------
   // The model of that name, made the first time it is asked for.

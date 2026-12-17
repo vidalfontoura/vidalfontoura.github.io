@@ -864,7 +864,7 @@
       let fwd = [road[0] * ca + road[2] * sa, 0, -road[0] * sa + road[2] * ca];
       if (lifting) fwd = lifting.fwd;
       // what to draw: ahead of the way it faces (both ways, in a U-turn)
-      this.range = [g.y - (face > 0.02 ? FAR : BEHIND), g.y + (face < 0.98 ? FAR : BEHIND)];
+      this.range = [g.y - (face > 0.02 ? FAR : view === "first" ? 46 : BEHIND), g.y + (face < 0.98 ? FAR : view === "first" ? 46 : BEHIND)];      // (first person has mirrors)
       if (this.leg && this.leg.lift && g.y - this.leg.y < 140) this.range[0] = Math.min(this.range[0], this.leg.y - 75);
       if (g.lifting) this.range[0] = Math.min(this.range[0], g.lifting.y1 - C.OVERPASS.onto - 75);   // (the turn shows the road behind)
       const [blane, bh] = this.bike_at(g);
@@ -900,6 +900,9 @@
         up = this.cam.up;
         fov = 74 + Math.min(14, kmh * 0.3);
       } else if (behind) {
+        // (it goes after the bike a little late, and tips a little with it)
+        const tip = this.lean_of === g ? this.lean * fy : 0, side = [-cf[2], 0, cf[0]];
+        if (!g.lifting && !g.carried) { for (const i of [0, 2]) pivot[i] -= side[i] * tip * 0.55; up = norm(add([0, 1, 0], scale(side, tip * 0.09))); }
         eye = add(add(pivot, scale(cf, -4.9)), [0, 2.0, 0]);
         look = add(add(pivot, scale(cf, 8)), [0, 0.55, 0]);
         fov = 54 + Math.min(16, kmh * 0.3);
@@ -966,6 +969,7 @@
       gl.depthMask(true);
 
       const sun = [0, 0.13, -1];                               // (fixed in the world: the north is the sunset)
+      const draw_sky = (vp, eye) => {
       if (ponies && this.draw_pony_sky) this.draw_pony_sky(vp, eye, fog, fogd, t);
       else if (mars && this.draw_mars_sky) this.draw_mars_sky(vp, eye, fog, fogd, t, storm);
       else if (moon && this.draw_moon_sky) this.draw_moon_sky(vp, eye, fog, fogd, t);
@@ -980,6 +984,8 @@
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       gl.depthMask(true);
       }
+      };
+      draw_sky(vp, eye);
 
       gl.useProgram(this.ground.p);
       gl.uniform1f(this.ground.u.u_moon, ponies ? 3 : mars ? 2 : moon ? 1 : 0); gl.uniform1f(this.ground.u.u_span, SPAN());
@@ -1022,6 +1028,7 @@
       plain();
       if (!skip.includes('solid')) { this.solid.draw(); this.draw_models(); plain(); }
       if (this.draw_portal) this.draw_portal(g, vp, t);
+      if (first && this.draw_mirrors) this.draw_mirrors(vp);
       gl.useProgram(this.lit.p);
       gl.uniform1f(this.lit.u.u_fogd, 0.0016);
       gl.enable(gl.BLEND);
@@ -1046,6 +1053,7 @@
       gl.uniform1i(this.dots.u.u_glyphs, 0);
       this.points.draw();
       gl.depthMask(true);
+      if (first && this.look_back) this.look_back(bf.F, draw_sky, { fogd, day: ponies ? 1 : 0, deep: mars ? 0.4 : moon ? 1 : this.deep });
 
       // A flash for each new big explosion.
       for (const b of g.blasts) if (!this.seen_blasts.has(b)) { this.seen_blasts.add(b); this.flash = Math.max(this.flash, 0.12 * b[3]); }
@@ -1791,14 +1799,22 @@
       pitch = this.pitch;
       const face = g.facing ? g.facing() : 0, way = Math.cos(Math.PI * face);
       const lift = g.lifting ? this.lifting_at(g) : null;
-      const roll = (lift ? lift.roll : 0) + Math.max(-0.42, Math.min(0.42, (g.vx || 0) * 0.09 * way)) + Math.sin(Math.PI * face) * 0.45 * (g.turn_from || 1);
+      // (it leans into where it steers and into the bends, going over and coming up smoothly)
+      if (this.lean_at !== g.t || this.lean_of !== g) {
+        const dt = this.lean_of === g ? Math.max(0, Math.min(0.1, g.t - this.lean_at)) : 0, down = g.air > 0 || g.carried || g.top || !g.curvature ? 0.5 : 1;
+        const want = Math.max(-0.78, Math.min(0.78, (g.vx || 0) * 0.125 * way + (g.curvature && !g.lifting && !g.carried ? g.curvature(g.y) * g.speed ** 2 * 0.045 * way : 0))) * down;
+        if (this.lean_of !== g) { this.lean = this.lean_v = 0; }
+        for (let k = 0; k < 4; k++) { const s = dt / 4; this.lean_v += ((want - this.lean) * 130 - this.lean_v * 20) * s; this.lean += this.lean_v * s; }
+        this.lean_at = g.t; this.lean_of = g;
+      }
+      const roll = (lift ? lift.roll : 0) + this.lean * (this.view === "first" ? 0.55 : 1) + Math.sin(Math.PI * face) * 0.45 * (g.turn_from || 1);
       const fwd = lift ? lift.fwd : this.forward(g, g.y);
       const [blane, bh] = this.bike_at(g);
       this.r = 0;
       let base = this.P(g, blane, g.y, bh + h);
       this.r = null;
       if (lift) base = lift.p;
-      const F = frame(base, fwd, { roll, pitch, yaw: -roll * 0.4 * way + Math.PI * face });
+      const F = frame(base, fwd, { roll, pitch, yaw: -roll * 0.22 * way + Math.PI * face });
       return { F, base, h, roll, fwd, lift };
     }
 

@@ -11,7 +11,7 @@
   const SPEED_MIN = 8.0, SPEED_MAX = 20.0, SPEED_START = 12.0;
   const SPEED_STEP = 2.5;
   const ACCEL = 7.0;
-  const STEER = 4.5;
+  const STEER = 5.6;       // the fastest the bike goes across, lanes a second; it eases in and out of it
   const NUDGE = 0.5;
   const HEALTH = 5;
   // Points are for getting on: a point for each road unit never ridden before, and no more points of
@@ -698,7 +698,10 @@
       if (this.cross || this.lifting) this.to_x = this.x;
       const d = this.to_x - this.x;
       const was = this.x;
-      this.x += Math.max(-STEER * dt, Math.min(STEER * dt, d));
+      if (dt > 0) {
+        const want = Math.max(-STEER, Math.min(STEER, d * 11)), v = this.vx + Math.max(-60 * dt, Math.min(60 * dt, want - this.vx)), go = v * dt;
+        this.x = Math.abs(d) < 0.003 || (go * d > 0 && Math.abs(go) >= Math.abs(d)) ? this.to_x : this.x + go;
+      }
       this.vx = dt > 0 ? (this.x - was) / dt : 0.0;
       if (this.air <= 0 && !this.top) {
         const pull = -this.curvature(this.y) * this.speed ** 2 * DRIFT * world;
