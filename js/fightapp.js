@@ -166,7 +166,7 @@
     #pad button.down { background: rgba(120,225,255,.5); color: #001018; }
     #pad button.hot { border-color: #ffd35c; color: #ffd35c; box-shadow: 0 0 16px rgba(255,211,92,.8); }
     @media (max-height: 420px) { #menu p { display: none; } #menu .go { margin-top: 1vh; } #menu .go button { padding: .55em 1.1em; } }
-    @media (max-width: 620px) { #menu .who { flex-wrap: wrap; justify-content: space-around; gap: 14px; } #menu .side { width: 44vw; } #menu .place { width: 92vw; order: 3; } #menu .go button { padding: .7em .9em; } }`;
+    @media (max-width: 620px) { #menu .who { flex-wrap: wrap; justify-content: space-around; gap: 14px; } #menu .side { width: 44vw; } #menu .side .pick b { font-size: clamp(9px, 2.9vw, 16px); } #menu .side .pick button { padding: .7em .5em; } #menu .place { width: 92vw; order: 3; } #menu .go button { padding: .7em .9em; } }`;
 
   // [label, key, right, bottom] (px), on a phone
   const BUTTONS = [["PUNCH", "a", 134, 72], ["LOW P", "z", 134, 12], ["KICK", "s", 72, 72], ["LOW K", "x", 72, 12], ["ROUND", "w", 10, 72], ["THROW", "v", 10, 12],

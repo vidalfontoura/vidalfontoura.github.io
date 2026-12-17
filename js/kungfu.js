@@ -2,6 +2,8 @@
 // Kung fu, done properly: the neon fight's own repertoire for the art, over the engine's (fight.js, which
 // stays as it is in the text version). Deep stances and open hands; the tiger's claw, the crane, the snake
 // and the dragon's tail; blows that run into each other instead of going back on guard after every one.
+// (The way the blows follow each other, and what the keys do, is for every art with a book of its own: book
+// = { strings, strong, flurry, idle, arrows }, see also morearts.js.)
 (function () {
   const F = MR.fight;
   const { stance, S_, A_, M, flow, ARTS, LOOKS, ART_POWER, ORDER_LABELS, Fighter, LiveFight, SWEEP_LOAD, CAT, _clamp } = F;
@@ -89,7 +91,13 @@
 
   // --- how the fighter uses them -------------------------------------------------------------
   const was = {};
-  const kung_fu = (f) => Boolean(f.style) && f.style.name === NAME;
+  const BOOK = {
+    strings: STRINGS, strong: STRONG, flurry: FLURRY, presses: 0.5,
+    // On guard, the hands never stop: clouds, the whip, a crane.
+    idle: [[[CLOUD_1, 3], [CLOUD_2, 3]], [[CLOUD_2, 3], [WHIP, 4]], [[SINK, 3], [PARRY_1, 3]], [[CRANE_UP, 4], [CRANE_UP, 2]]],
+  };
+  art.book = BOOK;
+  const kung_fu = (f) => Boolean(f.style && f.style.book);
   const instead = (name, f) => {
     was[name] = Fighter.prototype[name];
     Fighter.prototype[name] = function (...a) { return kung_fu(this) ? f.apply(this, a) : was[name].apply(this, a); };
@@ -111,7 +119,7 @@
   });
 
   instead("blow", function (height, kind, power, other) {
-    const key = height + "_" + kind, d = other.x > this.x ? 1 : -1;
+    const { strings: STRINGS, strong: STRONG } = this.style.book, key = height + "_" + kind, d = other.x > this.x ? 1 : -1;
     let x = this.x, dist = Math.abs(other.x - x), out = [], seq = STRONG[key];
     if (!power) {
       const s = this.string && this.string.key === key && this.clock - this.string.at < STRING_WAITS ? this.string.n + 1 : 0;
@@ -126,10 +134,10 @@
 
   instead("begin_rush", function () {
     was.begin_rush.call(this);
-    this.rush = FLURRY.length;
+    this.rush = this.style.book.flurry.length;
   });
   instead("rush_step", function (other) {
-    const d = other.x > this.x ? 1 : -1, last = this.rush === 1, seq = FLURRY[Math.max(0, FLURRY.length - this.rush)];
+    const FLURRY = this.style.book.flurry, d = other.x > this.x ? 1 : -1, last = this.rush === 1, seq = FLURRY[Math.max(0, FLURRY.length - this.rush)];
     const [out, x, dist] = this.close_in(this.x, d, Math.abs(other.x - this.x));
     this.rush -= 1;
     const moves = this.from_art(seq, x, d, dist, { other, quick: true });
@@ -137,15 +145,13 @@
     return out.concat(last ? moves : moves.slice(0, -1));
   });
 
-  // On guard, the hands never stop: clouds, the whip, a crane.
   instead("move_bounce", function (x, d) {
-    const at = (pose, steps) => M(pose, { x, face: d, steps });
-    return this.rng.choice([
-      [at(CLOUD_1, 3), at(CLOUD_2, 3)], [at(CLOUD_2, 3), at(WHIP, 4)], [at(SINK, 3), at(PARRY_1, 3)], [at(CRANE_UP, 4), at(CRANE_UP, 2)],
-    ]).concat([this.g(x, d)]);
+    return this.rng.choice(this.style.book.idle).map(([pose, steps]) => M(pose, { x, face: d, steps })).concat([this.g(x, d)]);
   });
 
   instead("move_arrow", function (way, blow, power, x, d, dist, other) {
+    if (this.style.book.arrows) { const own = this.style.book.arrows.call(this, way, blow, power, x, d, dist, other); if (own) return own; }
+    if (this.style.name !== NAME) return was.move_arrow.call(this, way, blow, power, x, d, dist, other);
     const end = (at) => M(this.style.guard, { x: at, face: d, steps: 2, tag: "ready" });
     const strike = (pose, to, want, more) => Object.assign(
       M(this.aim(pose, "hand", to, d, other, { want }), { x: to, face: d, steps: 2, hit: "hand", tag: "attack", power, curve: "in" }), more);
@@ -177,7 +183,7 @@
     if (this.rushing || !next || this.plan.length !== 1 || next.pose !== this.style.guard || next.at !== "ground" || !this.cur.tag) return reached;
     if (this.cur.tag !== "attack" || this.cur.at !== "ground" || this.hp <= 0) return reached;
     const pressed = this.orders.length > 0;
-    if (reached && !pressed) this.presses_on = this.rng.random() < 0.5 && (this.linked = (this.linked || 0) + 1) < 3;
+    if (reached && !pressed) this.presses_on = this.rng.random() < this.style.book.presses && (this.linked = (this.linked || 0) + 1) < 3;
     if (reached && !this.presses_on) this.linked = 0;
     if (pressed || (this.presses_on && this.wants)) {
       const [, [x], pose, face] = this.now();

@@ -9,6 +9,7 @@
   const { ARENA_NAMES } = MR.arenas;
   const { K, TEAM, LAYOUT, Mesh, Pose, mix, mix3, clamp01 } = MR.fightbody;
 
+  const SAME = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
   const SIDE = WALL * K;                  // the walls stand this far out, in metres
   const RATE = 20;                        // the frames a second the engine's numbers were made for
   const BRISK = 0.93;                     // (its moves end on whole frames: shorter frames would quicken them by this much)
@@ -60,10 +61,12 @@
 
   // --- shaders --------------------------------------------------------------------------
   const BODY_VS = `
-    uniform mat4 u_vp;
+    uniform mat4 u_vp; uniform mat4 u_part; uniform vec4 u_glow; uniform vec4 u_eyes; uniform vec3 u_rim;      // (a part that was sculpted before: where it is, and its light)
     in vec3 a_pos; in vec3 a_nrm; in vec3 a_col; in vec3 a_emit; in vec3 a_rim; in float a_mat; in float a_fade; in vec3 a_tex;
     out vec3 v_tex; out vec3 v_pos; out vec3 v_nrm; out vec3 v_col; out vec3 v_emit; out vec3 v_rim; out float v_mat; out float v_fade;
-    void main() { v_pos = a_pos; v_nrm = a_nrm; v_col = a_col; v_emit = a_emit; v_rim = a_rim; v_mat = a_mat; v_fade = a_fade; v_tex = a_tex; gl_Position = u_vp * vec4(a_pos, 1.0); }`;
+    void main() { v_pos = a_pos; v_nrm = a_nrm; v_col = a_col; v_emit = a_emit; v_rim = a_rim; v_mat = a_mat; v_fade = a_fade; v_tex = a_tex;
+      if (u_glow.w > 0.5) { v_pos = (u_part * vec4(a_pos, 1.0)).xyz; v_nrm = mat3(u_part) * a_nrm; v_emit = u_glow.rgb * a_emit.x + u_eyes.rgb * a_emit.y; v_rim = u_rim; v_fade = u_eyes.w; }
+      gl_Position = u_vp * vec4(v_pos, 1.0); }`;
   const BODY_FS = `
     uniform vec3 u_eye; uniform vec3 u_key; uniform vec3 u_keyc; uniform vec3 u_sky; uniform vec3 u_gnd; uniform vec3 u_back; uniform vec4 u_lamp; uniform float u_dim;
     in vec3 v_pos; in vec3 v_nrm; in vec3 v_col; in vec3 v_emit; in vec3 v_rim; in float v_mat; in float v_fade; in vec3 v_tex; out vec4 o;
@@ -73,12 +76,17 @@
       return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
                  mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
     }
-    // How high the surface stands, in metres: folds round a sleeve, the long muscles of an arm or a leg.
+    // What it is made of (v_tex.z): 1 cloth, 2 cloth in pleats, 4 hair, 5 skin, 6 straw, 7 a tiger's coat.
+    // How high the surface stands, in metres: folds in cloth, the strands of hair.
     float relief(vec3 t) {
       vec2 d = vec2(cos(t.x), sin(t.x));
-      if (t.z > 2.5) { float m = noise(vec3(d * 1.9, t.y * 7.0 + 3.0)); return 0.011 * smoothstep(0.25, 0.75, m); }
-      float s = t.y * 10.5 + d.x * 1.3 + d.y * 0.8, n = noise(vec3(d * 1.5, s)), m = noise(vec3(d * 2.7 + 7.0, s * 1.9));
-      return 0.0115 * abs(n - 0.5) * 2.0 + 0.0035 * abs(m - 0.5) * 2.0;
+      if (t.z > 4.5 && t.z < 5.5) return 0.0;
+      if (t.z > 5.5 && t.z < 6.5) return 0.0016 * abs(sin(t.x * 34.0) * cos(t.y * 260.0));
+      if (t.z > 6.5) return 0.003 * noise(vec3(d * 5.0, t.y * 22.0));
+      if (t.z > 3.5) return 0.0022 * noise(vec3(d * 9.0, t.y * 5.0));
+      if (t.z > 1.5) return 0.008 * abs(sin(t.x * 5.0)) + 0.004 * noise(vec3(d * 1.5, t.y * 5.0));
+      float s = t.y * 7.5 + d.x * 1.3 + d.y * 0.8, n = noise(vec3(d * 1.2, s)), m = noise(vec3(d * 2.2 + 7.0, s * 1.8));
+      return 0.0095 * abs(n - 0.5) * 2.0 + 0.0022 * abs(m - 0.5) * 2.0;
     }
     void main() {
       float edge = 0.0;
@@ -92,35 +100,43 @@
       float nv = dot(n, V);
       if (nv < 0.0) { n = -n; nv = -nv; }
       float crease = 0.0;
-      if (v_tex.z > 0.5) {
-        float b = relief(v_tex);
+      if (v_tex.z > 0.5 && (v_tex.z < 4.5 || v_tex.z > 5.5)) {
+        float b = relief(v_tex) * (1.0 - smoothstep(0.12, 0.45, min(fwidth(v_tex.x), 1.0)));
         vec3 px = dFdx(v_pos), py = dFdy(v_pos), r1 = cross(py, n), r2 = cross(n, px);
         float det = dot(px, r1);
         vec3 g = sign(det) * (dFdx(b) * r1 + dFdy(b) * r2);
-        n = normalize(abs(det) * n - clamp(g, -abs(det) * 1.6, abs(det) * 1.6));
-        crease = v_tex.z > 2.5 ? 0.0 : 1.0 - smoothstep(0.0, 0.0035, b);
+        float most = v_tex.z > 3.5 && v_tex.z < 4.5 ? 0.45 : 1.3;
+        n = normalize(n - clamp(g / max(abs(det), 1e-12), -most, most));
+        crease = v_tex.z > 2.5 ? 0.0 : 1.0 - smoothstep(0.0, 0.003, b);
         nv = max(dot(n, V), 0.0);
+      }
+      vec3 col = v_col;
+      float skin = step(4.5, v_tex.z) * step(v_tex.z, 5.5), hairy = step(3.5, v_tex.z) * step(v_tex.z, 4.5), streak = 0.5;
+      if (hairy > 0.5) { streak = noise(vec3(cos(v_tex.x) * 13.0, sin(v_tex.x) * 13.0, v_tex.y * 7.0)); col *= 0.55 + 0.9 * streak; }
+      if (v_tex.z > 6.5) { vec2 d = vec2(cos(v_tex.x), sin(v_tex.x)); float s = sin(v_tex.y * 62.0 + noise(vec3(d * 3.0, v_tex.y * 9.0)) * 7.0); col = mix(col, vec3(0.02, 0.012, 0.01), smoothstep(0.35, 0.62, s)); }
+      if (v_tex.z > 0.5 && v_tex.z < 2.5) {                   // the weave, while it is near enough to see
+        vec2 q = vec2(v_tex.x * 55.0, v_tex.y * 700.0); float far = max(fwidth(q.x), fwidth(q.y));
+        col *= 1.0 - 0.16 * (0.5 + 0.5 * sin(q.x) * sin(q.y)) * (1.0 - smoothstep(0.8, 2.2, far));
       }
       float key = dot(n, u_key), diff = clamp(key * 0.8 + 0.2, 0.0, 1.0);          // (soft round the edge, as on skin and cloth)
       vec3 amb = mix(u_gnd, u_sky, n.y * 0.5 + 0.5);
-      vec3 c = v_col * (amb + u_keyc * diff * diff * 1.12) * (1.0 - 0.32 * crease);
-      c += v_col * vec3(0.5, 0.1, 0.06) * smoothstep(0.0, 0.3, diff) * (1.0 - smoothstep(0.3, 0.6, diff)) * step(0.09, v_mat) * step(v_mat, 0.15);      // skin: warm where the light ends
+      vec3 c = col * (amb + u_keyc * diff * diff * 1.12) * (1.0 - 0.32 * crease);
+      c += col * vec3(0.16, 0.035, 0.02) * smoothstep(0.0, 0.3, diff) * (1.0 - smoothstep(0.3, 0.65, diff)) * skin;      // skin: warm where the light ends, and lit from behind at its edges
+      c += col * u_back * vec3(0.6, 0.3, 0.24) * pow(1.0 - clamp(nv, 0.0, 1.0), 2.0) * 0.5 * skin;
       float fr = 1.0 - clamp(nv, 0.0, 1.0);
       float rim = fr * fr * fr;
       float behind = clamp(dot(n, normalize(vec3(0.0, 0.5, -1.0))) + 0.35, 0.0, 1.0);
       c += u_back * rim * behind * 1.5 * (0.35 + v_col);
-      c += v_rim * rim * 0.75;
+      c += v_rim * rim * (hairy > 0.5 ? 0.3 : 0.75);
       vec3 h = normalize(u_key + V);
       c += (u_keyc * 0.6 + 0.1) * pow(max(dot(n, h), 0.0), 12.0 + 130.0 * v_mat) * (0.06 + 1.5 * v_mat);
+      if (skin > 0.5) c += (u_keyc * 0.5 + 0.06) * pow(max(dot(n, h), 0.0), 34.0) * 0.085;      // a little sweat
+      if (hairy > 0.5) { float lit = dot(normalize(n + (streak - 0.5) * 0.5), h); c += (col * 0.7 + 0.10) * (u_keyc + 0.15) * pow(max(lit, 0.0), 22.0) * 0.8; c += u_back * pow(1.0 - clamp(nv, 0.0, 1.0), 2.5) * 0.35 * streak; }
       c += (u_sky + u_back * 0.6) * v_mat * rim;
       vec3 l = u_lamp.xyz - v_pos;                            // the flash of a blow lights up what is near it
       float d2 = dot(l, l);
       c += (v_col * 0.7 + 0.3) * vec3(1.0, 0.9, 0.7) * u_lamp.w * max(dot(n, normalize(l)), 0.0) / (0.15 + d2 * 4.0);
       c += v_emit;
-      if (v_tex.z > 1.5 && v_tex.z < 2.5) {                  // a line of light down each side
-        float w = max(fwidth(v_tex.x), 1e-4) , l = abs(sin(v_tex.x));
-        c += v_rim * 1.5 * (1.0 - smoothstep(0.05, 0.05 + w * 1.6, l));
-      }
       c = mix(c, v_rim * 4.0 + 0.4, edge);
       o = vec4(c * u_dim, 1.0);
     }`;
@@ -136,9 +152,16 @@
     uniform mat4 u_vp; in vec3 a_pos; in vec3 a_nrm; in vec3 a_col; in vec3 a_emit; in vec3 a_box; in float a_mat;
     out vec3 v_pos; out vec3 v_emit; out vec3 v_box;
     void main() { v_pos = a_pos; v_emit = a_emit; v_box = a_box; gl_Position = u_vp * vec4(a_pos + (a_nrm + a_col) * a_mat * 0.0, 1.0); }`;
+  const GHOST_VS = `
+    uniform mat4 u_vp; uniform mat4 u_part; uniform vec4 u_glow;
+    in vec3 a_pos; in vec3 a_nrm; in vec3 a_rim;
+    out vec3 v_pos; out vec3 v_nrm; out vec3 v_rim;
+    void main() {
+      v_pos = (u_part * vec4(a_pos, 1.0)).xyz; v_nrm = mat3(u_part) * a_nrm; v_rim = u_glow.w > 0.5 ? u_glow.rgb : a_rim;
+      gl_Position = u_vp * vec4(v_pos, 1.0); }`;
   const GHOST_FS = `
     uniform vec3 u_eye; uniform float u_dim;
-    in vec3 v_pos; in vec3 v_nrm; in vec3 v_col; in vec3 v_emit; in vec3 v_rim; in float v_mat; in float v_fade; out vec4 o;
+    in vec3 v_pos; in vec3 v_nrm; in vec3 v_rim; out vec4 o;
     void main() {
       vec3 n = dot(v_nrm, v_nrm) > 1e-8 ? normalize(v_nrm) : vec3(0.0, 1.0, 0.0);
       float fr = 1.0 - clamp(abs(dot(n, normalize(u_eye - v_pos))), 0.0, 1.0);
@@ -448,16 +471,17 @@
       super(canvas);
       const gl = this.gl;
       this.body = shader(gl, BODY_VS, BODY_FS);
-      this.ghost = shader(gl, BODY_VS, GHOST_FS);
+      this.ghost = shader(gl, GHOST_VS, GHOST_FS);
       this.wire = shader(gl, WIRE_VS, WIRE_FS);
       this.floor = shader(gl, PLANE_VS, FLOOR_FS);
       this.field = shader(gl, PLANE_VS, LAND_FS);
       this.heaven = shader(gl, SKY_VS, SKY_FS);
       this.bodies = [0, 1].map(() => new Batch(gl, this.body, LAYOUT));
       this.meshes = this.bodies.map((b) => new Mesh(b));
+      this.parts = new Map();                                                  // the parts that keep their shape (fightparts.js), by name
       this.things = new Batch(gl, this.body, LAYOUT);                         // what flies about: throwing stars
       this.ghosts = [];
-      for (let i = 0; i < 8; i++) this.ghosts.push({ batch: new Batch(gl, this.ghost, LAYOUT), life: 0 });
+      for (let i = 0; i < 8; i++) this.ghosts.push({ batch: new Batch(gl, this.ghost, LAYOUT), life: 0, parts: [] });
       const lit = [["a_pos", 3], ["a_nrm", 3], ["a_col", 3], ["a_emit", 3], ["a_box", 3], ["a_mat", 1]];
       this.scene = new Batch(gl, this.lit, lit);
       this.wires = new Batch(gl, this.wire, lit);
@@ -622,6 +646,20 @@
       fight.flashes.forEach((f) => this.seen.add(f));
     }
 
+    // A part sculpted before, or sculpted now. Those not seen for longest make room.
+    part({ key, make }) {
+      let part = this.parts.get(key);
+      if (part) { this.parts.delete(key); this.parts.set(key, part); return part; }
+      const gl = this.gl, b = new Batch(gl, this.body, LAYOUT), g = new Batch(gl, this.ghost, LAYOUT);
+      make(new Mesh(b));
+      g.data = b.data; g.n = b.n;
+      g.upload(); b.upload();
+      part = { body: b, ghost: g };
+      this.parts.set(key, part);
+      if (this.parts.size > 48) { const [old, { body, ghost }] = this.parts.entries().next().value; this.parts.delete(old); for (const x of [body, ghost]) { gl.deleteBuffer(x.buf); gl.deleteVertexArray(x.vao); } }
+      return part;
+    }
+
     // Everything above the floor, seen through vp (the right way up, or mirrored in the floor).
     world(set, vp, eye, H, t, dim, bolt) {
       const gl = this.gl, A = this.arena, key = norm(A.key), keyc = add(A.keyc, scale([0.8, 0.9, 1.3], bolt));
@@ -655,13 +693,19 @@
       V.draw();
       gl.disable(gl.BLEND); gl.depthMask(true);
       gl.useProgram(this.body.p);
-      set(this.body, { u_vp: vp, u_eye: eye, u_key: key, u_keyc: keyc, u_sky: A.amb, u_gnd: A.gnd, u_back: A.back, u_lamp: this.lamp, u_dim: dim });
+      set(this.body, { u_vp: vp, u_eye: eye, u_key: key, u_keyc: keyc, u_sky: A.amb, u_gnd: A.gnd, u_back: A.back, u_lamp: this.lamp, u_dim: dim, u_glow: [0, 0, 0, 0], u_eyes: [0, 0, 0, 0] });
       for (const b of this.bodies) { b.draw(); b.kept = true; }          // (drawn twice, sent once)
       this.things.draw(); this.things.kept = true;
+      for (const p of this.poses.values()) if (p.rigid && p.gone < 1) {
+        set(this.body, { u_glow: [...p.glow, 1], u_eyes: [...p.eyes, p.gone], u_rim: p.rim });
+        for (const q of p.rigid) { gl.uniformMatrix4fv(this.body.u.u_part, false, q.m); this.part(q).body.redraw(); }
+      }
       // added light
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
       gl.useProgram(this.ghost.p);
-      for (const g of this.ghosts) if (g.life > 0) { set(this.ghost, { u_vp: vp, u_eye: eye, u_dim: dim * g.life * g.life }); g.batch.draw(); g.batch.kept = true; }
+      for (const g of this.ghosts) if (g.life > 0) { set(this.ghost, { u_vp: vp, u_eye: eye, u_dim: dim * g.life * g.life, u_part: SAME, u_glow: [0, 0, 0, 0] }); g.batch.draw(); g.batch.kept = true;
+        gl.uniform4f(this.ghost.u.u_glow, g.rim[0], g.rim[1], g.rim[2], 1);
+        for (const q of g.parts) { gl.uniformMatrix4fv(this.ghost.u.u_part, false, q.m); this.part(q).ghost.redraw(); } }
       gl.useProgram(this.glow.p);
       gl.uniformMatrix4fv(this.glow.u.u_vp, false, vp);
       this.glows.draw(); this.glows.kept = true;
@@ -778,7 +822,7 @@
         const g = this.ghosts.reduce((a, c) => (c.life < a.life ? c : a)), G = g.batch, size = b.n * b.stride;
         if (G.data.length < size) G.data = new Float32Array(Math.ceil(size * 1.3));
         G.data.set(b.data.subarray(0, size)); G.n = b.n; G.kept = false;
-        g.life = f.rushing ? 0.9 : 0.6; g.team = p.team;
+        g.life = f.rushing ? 0.9 : 0.6; g.team = p.team; g.parts = p.rigid; g.rim = p.rim;
       }
       for (const g of this.ghosts) if (g.team === p.team) g.life = Math.max(0, g.life - dt * 2.1);
     }

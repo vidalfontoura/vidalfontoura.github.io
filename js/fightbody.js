@@ -26,7 +26,18 @@
   }
 
   const LAYOUT = [["a_pos", 3], ["a_nrm", 3], ["a_col", 3], ["a_emit", 3], ["a_rim", 3], ["a_mat", 1], ["a_fade", 1], ["a_tex", 3]];      // tex: round the limb (an angle), along it (metres), and what it is
-  const PLAIN = 0, CLOTH = 1, PIPED = 2, MUSCLE = 3;         // (piped: cloth with a line of light down its sides)
+  const PARTS = MR.fightparts;
+  const PLAIN = 0, CLOTH = 1, PLEATS = 2, SKIN = PARTS.SKIN, TIGER = 7;       // (and HAIR 4, straw 6: the shader in fight3d.js)
+
+  // Who they are, for each art's outfits: f a woman, old, a beard (fightparts.js); and what is on their feet.
+  const WHO = {
+    "Kung Fu": [{ beard: "stubble" }, {}, { old: true, beard: "master" }], "Karate": [{}, { f: true }, { beard: "goatee" }], "Taekwondo": [{}, { f: true }, { f: true }],
+    "Muay Thai": [{}, { beard: "stubble" }, { old: true, beard: "moustache" }], "Capoeira": [{ beard: "goatee" }, { old: true, beard: "full" }, { beard: "stubble" }],
+    "Boxing": [{ beard: "stubble" }, {}, { old: true, beard: "full" }], "Drunken Fist": [{ beard: "goatee" }, { beard: "stubble" }, { old: true, beard: "master" }],
+    "Samurai": [{ beard: "stubble" }, { beard: "moustache" }, { f: true }], "Shaolin Staff": [{}, { old: true, beard: "master" }, { beard: "stubble" }],
+    "Ninjutsu": [{}, {}, { f: true }], "Aikido": [{}, { old: true, beard: "master" }, { f: true }], "Monkey Kung Fu": [{ beard: "mane" }, { beard: "mane" }, { f: true }],
+  };
+  const FEET = { "Kung Fu": "slipper", "Drunken Fist": "slipper", "Monkey Kung Fu": "slipper", "Shaolin Staff": "slipper", "Boxing": "boot", "Samurai": "tabi", "Ninjutsu": "split" };
 
   // Room for one surface's corners (place and normal), and the points of a circle of n, kept.
   const ROWS = new Float64Array(6 * 2048), circles = new Map();
@@ -83,7 +94,7 @@
       if (open) return;
       for (const i of [0, n - 1]) {                                  // a rounded end
         const R = rings[i], sg = i ? 1 : -1, nn = [R.tx * sg, R.ty * sg, R.tz * sg], tip = add(R.p, scale(nn, Math.min(R.a, R.b) * 0.55));
-        for (let k = 0; k < M; k++) { this.put(tip, nn, R.c, R.e || ZERO, R.g || 0); at(i, k); at(i, k + 1); }
+        for (let k = 0; k < M; k++) { this.put(tip, nn, R.c, R.e || ZERO, R.g || 0, (k + 0.5) * turn, R.far, R.k || PLAIN); at(i, k); at(i, k + 1); }
       }
     }
     // A corner worked out before, at v in ROWS.
@@ -95,7 +106,7 @@
       d[i + 17] = ta; d[i + 18] = ts; d[i + 19] = tk;
     }
     // An egg: c its middle; x, y, z its axes (unit); then the three radii; shape(dx, dy, dz) -> a changed point.
-    egg(c, [x, y, z], [rx, ry, rz], col, { e = ZERO, g = 0, N = 12, V = 8, shape = null } = {}) {
+    egg(c, [x, y, z], [rx, ry, rz], col, { e = ZERO, g = 0, N = 12, V = 8, shape = null, k: kind = PLAIN } = {}) {
       const round = circle_of(N), half = circle_of(V * 2), R = ROWS;
       let w = 0;
       for (let j = 0; j <= V; j++) {
@@ -110,10 +121,37 @@
           w += 6;
         }
       }
-      const put = (j, i) => this.copy((j * N + (i === N ? 0 : i)) * 6, col, e, g, 0, 0, PLAIN);
+      const put = (j, i) => this.copy((j * N + (i === N ? 0 : i)) * 6, col, e, g, (i / N) * Math.PI * 2, (j / V) * ry * 2, kind);
       for (let j = 0; j < V; j++) for (let i = 0; i < N; i++) {
         put(j, i); put(j, i + 1); put(j + 1, i + 1); put(j, i); put(j + 1, i + 1); put(j + 1, i);
       }
+    }
+    // A trunk as one skin: at(t, push) -> its middle and its two directions; how far the muscles stand out is in MAP.
+    torso(rings, at, r, { bare, woman, off, skin, top, low, open }) {
+      const map = map_of(bare, woman), N = AROUND, n = rings.length, V = ROWS, none = ZERO;
+      let w = 0;
+      for (let i = 0; i < n; i++) {
+        const [t, a, b, push = 0] = rings[i], { o, s, f } = at(t, push), thin = woman ? 1 - 0.1 * Math.exp(-(((t - 0.34) / 0.2) ** 2)) : 1;
+        for (let q = 0; q < N; q++) {
+          const m = i * N + q, out = map.out[m] + (t < 0.97 ? off : off * Math.max(0, (1.06 - t) / 0.09)), x = COS[q] * (a * thin + out) * r, y = SIN[q] * (b * thin + out) * r;
+          V[w] = o[0] + s[0] * x + f[0] * y; V[w + 1] = o[1] + s[1] * x + f[1] * y; V[w + 2] = o[2] + s[2] * x + f[2] * y;
+          w += 6;
+        }
+      }
+      for (let i = 0; i < n; i++) for (let q = 0; q < N; q++) {                 // square to the surface as it came out
+        const a = (i * N + (q + N - 1) % N) * 6, b = (i * N + (q + 1) % N) * 6, c = (Math.max(0, i - 1) * N + q) * 6, d = (Math.min(n - 1, i + 1) * N + q) * 6, p = (i * N + q) * 6;
+        const x0 = V[b] - V[a], x1 = V[b + 1] - V[a + 1], x2 = V[b + 2] - V[a + 2], y0 = V[d] - V[c], y1 = V[d + 1] - V[c + 1], y2 = V[d + 2] - V[c + 2];
+        V[p + 3] = x1 * y2 - x2 * y1; V[p + 4] = x2 * y0 - x0 * y2; V[p + 5] = x0 * y1 - x1 * y0;
+      }
+      const p0 = 6 * 4 * N, o0 = at(rings[4][0], 0).o;                          // (and outward)
+      if (V[p0 + 3] * (V[p0] - o0[0]) + V[p0 + 4] * (V[p0 + 1] - o0[1]) + V[p0 + 5] * (V[p0 + 2] - o0[2]) < 0) for (let p = 0; p < n * N * 6; p += 6) { V[p + 3] = -V[p + 3]; V[p + 4] = -V[p + 4]; V[p + 5] = -V[p + 5]; }
+      const C = [];                                                             // what is there: skin, the top, the trousers; darker in the hollows
+      for (let i = 0; i < n; i++) for (let q = 0; q < N; q++) {
+        const t = rings[i][0], show = top && (t > 0.985 || (open && SIN[q] > 0.3 && Math.abs(COS[q]) < (t - 0.55) * 1.15)), c = t < 0.02 ? low : top && !show ? top : skin, m = map.dark[i * N + q], l = c === skin ? m * (0.5 + 0.5 * m) : m;
+        C.push([[c[0] * m, c[1] * l, c[2] * l], c === skin ? SKIN : CLOTH]);
+      }
+      const put = (i, q) => { const m = i * N + q % N, [c, k] = C[m]; this.copy(m * 6, c, none, k === SKIN ? 0.12 : 0.03, ANGLE[q % N], rings[i][0] * 0.6, k); };
+      for (let i = 0; i + 1 < n; i++) for (let q = 0; q < N; q++) { put(i, q); put(i + 1, q); put(i + 1, q + 1); put(i, q); put(i + 1, q + 1); put(i, q + 1); }
     }
     // A limb from a over its joint b to c: s runs 0 .. 1 .. 2; the joint is rounded off.
     limb(a, b, c, side, from, to, radius, look, { n = 11, M = 10 } = {}) {
@@ -132,21 +170,59 @@
       this.loft(rings, side, { M });
     }
     // A strand through points: hair, a scarf, a belt's end.
-    strand(points, side, r0, r1, c, { e = ZERO, flat = 1, M = 6, g = 0 } = {}) {
+    strand(points, side, r0, r1, c, { e = ZERO, flat = 1, M = 6, g = 0, k: kind = PLAIN } = {}) {
       const rings = [], n = points.length - 1;
       for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) {
         const t = k / 3, p0 = points[Math.max(0, i - 1)], p1 = points[i], p2 = points[i + 1], p3 = points[Math.min(n, i + 2)];
         const p = [0, 1, 2].map((j) => 0.5 * (2 * p1[j] + (p2[j] - p0[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t * t + (3 * p1[j] - p0[j] - 3 * p2[j] + p3[j]) * t * t * t));
         const r = mix(r0, r1, (i + t) / n);
-        rings.push({ p, a: r * flat, b: r, c, e, g });
+        rings.push({ p, a: r * flat, b: r, c, e, g, k: kind });
       }
-      rings.push({ p: points[n], a: r1 * flat, b: r1, c, e, g });
+      rings.push({ p: points[n], a: r1 * flat, b: r1, c, e, g, k: kind });
       this.loft(rings, side, { M });
     }
   }
 
-  const ARM = [[0, 0.06], [0.16, 0.069], [0.45, 0.055], [0.62, 0.055], [0.92, 0.04], [1.05, 0.041], [1.3, 0.047], [1.65, 0.036], [2, 0.028]];
-  const LEG = [[0, 0.1], [0.25, 0.104], [0.6, 0.084], [0.92, 0.06], [1.05, 0.058], [1.35, 0.068], [1.7, 0.044], [2, 0.034]];
+  const ARM = [[0, 0.066], [0.14, 0.077], [0.34, 0.063], [0.56, 0.0605], [0.9, 0.042], [1.04, 0.0435], [1.24, 0.0515], [1.5, 0.043], [1.82, 0.0295], [2, 0.0275]];
+  const SLIM = [[0, 0.06], [0.14, 0.066], [0.4, 0.053], [0.6, 0.05], [0.92, 0.038], [1.05, 0.0385], [1.28, 0.043], [1.6, 0.035], [2, 0.026]];
+  const LEG = [[0, 0.104], [0.22, 0.112], [0.55, 0.094], [0.86, 0.063], [1.02, 0.06], [1.3, 0.0715], [1.5, 0.062], [1.8, 0.04], [2, 0.034]];
+
+  // The trunk from the hips (0) to the neck (1): [how far up, half its width, half its depth, how far forward].
+  const TORSO = [[-0.16, 0.06, 0.06], [-0.12, 0.112, 0.095], [-0.05, 0.142, 0.112], [0, 0.146, 0.114], [0.07, 0.142, 0.11], [0.14, 0.137, 0.104], [0.2, 0.133, 0.1], [0.26, 0.129, 0.097, 0.002], [0.32, 0.128, 0.096, 0.003], [0.38, 0.13, 0.097, 0.004],
+    [0.44, 0.136, 0.099, 0.005], [0.5, 0.144, 0.102, 0.006], [0.56, 0.153, 0.105, 0.007], [0.61, 0.16, 0.107, 0.008], [0.65, 0.165, 0.108, 0.008], [0.69, 0.169, 0.109, 0.008], [0.73, 0.171, 0.109, 0.007], [0.78, 0.171, 0.107, 0.005], [0.83, 0.165, 0.102, 0.002],
+    [0.88, 0.15, 0.093], [0.93, 0.124, 0.081], [0.98, 0.094, 0.069], [1.04, 0.067, 0.06]];
+  const AROUND = 40, ANGLE = [], COS = [], SIN = [];
+  for (let q = 0; q < AROUND; q++) { const s = q / AROUND * Math.PI * 2, a = s + 0.42 * Math.sin(2 * s) * (Math.sin(s) > 0 ? 1 : 0.4); ANGLE.push(a); COS.push(Math.cos(a)); SIN.push(Math.sin(a)); }     // (closer together in front)
+  const maps = {};
+  function map_of(bare, woman) {
+    const key = (bare ? 1 : 0) + (woman ? 2 : 0);
+    if (maps[key]) return maps[key];
+    const out = [], dark = [], st = PARTS.step, hill = (a, w) => Math.exp(-((a / w) ** 2));
+    for (const [t] of TORSO) for (let q = 0; q < AROUND; q++) {
+      const x = Math.abs(COS[q]), f = SIN[q];
+      let o = 0, d = 0;                                                     // o: how far it stands out; d: how deep in a hollow
+      if (f > 0) {
+        const w = st(0.05, 0.4, f);
+        if (woman) o += 0.034 * hill(x - 0.4, 0.3) * hill(t - 0.685, 0.095) * w;
+        else {
+          const pec = st(0.03, 0.2, x) * (1 - st(0.8, 0.97, x)) * st(0.6 - 0.03 * x, 0.67 - 0.03 * x, t) * (1 - st(0.8, 0.93, t));
+          o += 0.02 * pec * w; d += 0.5 * hill(t - 0.605 + 0.03 * x, 0.022) * (1 - st(0.75, 0.95, x)) * st(0.08, 0.2, x) + 0.4 * hill(x, 0.06) * st(0.6, 0.66, t) * (1 - st(0.85, 0.95, t));
+        }
+        const row = Math.abs(Math.sin(Math.PI * (t - 0.13) / 0.145)), belly = st(0.12, 0.16, t) * (1 - st(0.55, 0.6, t)), abs = belly * (1 - st(0.42, 0.56, x));
+        o += (0.0075 * row * st(0.0, 0.16, x) * abs - 0.002 * belly * hill(x, 0.07)) * w * (woman ? 0.4 : 1);
+        d += (0.34 * (1 - st(0, 0.5, row)) * abs + 0.36 * hill(x, 0.055) * belly + 0.3 * hill(x - 0.52, 0.07) * belly) * (woman ? 0.4 : 1);
+        d += 0.18 * hill(t - 0.875 - 0.03 * x, 0.015) * st(0.1, 0.3, x);                                   // under the collar bones
+        o += 0.004 * hill(t - 0.895 - 0.03 * x, 0.02) * st(0.1, 0.25, x);
+        const rib = st(0.6, 0.75, x) * (1 - st(0.97, 1, x)) * st(0.36, 0.42, t) * (1 - st(0.6, 0.66, t)); d += 0.25 * rib * (0.5 - 0.5 * Math.cos(t * 95 + x * 8)); // the muscles of the ribs
+      } else {
+        o += -0.008 * hill(x, 0.1) * st(0.05, 0.2, t) * (1 - st(0.85, 0.95, t)) + 0.009 * hill(x - 0.5, 0.22) * hill(t - 0.77, 0.08) + 0.005 * hill(x - 0.22, 0.12) * st(0.05, 0.2, t) * (1 - st(0.5, 0.7, t));
+        d += 0.45 * hill(x, 0.07) * st(0.05, 0.2, t) * (1 - st(0.85, 0.95, t)) + 0.22 * hill(x - 0.3, 0.05) * hill(t - 0.75, 0.07) + 0.2 * hill(t - 0.66 + 0.1 * x, 0.02) * st(0.2, 0.4, x);
+      }
+      o += 0.011 * hill(x - 0.95, 0.25) * hill(t - 0.62, 0.11) * (woman ? 0.3 : 1);                                // the broad back
+      out.push(bare ? o : o * (woman ? 0.95 : 0.45)); dark.push(bare ? 1 - Math.min(0.55, d) : 1 - Math.min(0.12, d * 0.15));
+    }
+    return maps[key] = { out, dark };
+  }
 
   // One fighter as it is seen: its joints in the world, and what the drawing remembers between frames.
   class Pose {
@@ -173,6 +249,7 @@
       const k = this.k = f.size / S;                   // (some arts are taller)
       const side = this.side;
       const still = !f.plan.length || f.doing === "ready" || f.doing == null;
+      this.sway = t;
       const breath = still ? Math.sin(t * 2.4 + this.team * 2) * 0.007 : 0;
       // A joint: how far forward and up it is, from the hips ...
       const flat = (n) => {
@@ -200,7 +277,7 @@
       this.front = norm(add(scale(F, up2[1] / ul), [0, -up2[0] / ul, 0]));             // out of the chest
       const chest = add(J.neck, scale(this.up, -0.055 * k)), weapon = f.weapon;
       for (const [arm, sg, ext] of [["fa", 1, fa], ["ba", -1, ba]]) {
-        J[arm + "0"] = add(chest, scale(this.across, sg * 0.175 * wide * k));
+        J[arm + "0"] = add(chest, scale(this.across, sg * 0.178 * wide * k));
         J[arm + "1"] = add(P(arm + "1", side * sg * mix(0.25, 0.15, ext) * k), [0, breath, 0]);
         let lat = sg * mix(0.12, 0.03, ext);
         if (weapon === "staff") lat = 0.1;
@@ -225,135 +302,142 @@
       return at ? [J[at]] : null;
     }
 
+    // A part that keeps its shape (fightparts.js): key names it, make(mesh) sculpts it; o its middle, then its axes and size.
+    part(key, make, o, x, y, z, s) {
+      this.rigid.push({ key, make, m: new Float32Array([x[0] * s, x[1] * s, x[2] * s, 0, y[0] * s, y[1] * s, y[2] * s, 0, z[0] * s, z[1] * s, z[2] * s, 0, o[0], o[1], o[2], 1]) });
+    }
+
     // Write the body into mesh. gone: 0 .. 1 faded away; heat: how much it glows (power, a combo).
     build(mesh, gone, heat) {
       const { f, J, F, L, k, side, up, front, across, P } = this;
       const pts = f.now()[0];
-      const look = f.look, wear = look.wear || [], cs = look.colours || {}, r = (look.build || 1) * k;
+      const look = f.look, wear = look.wear || [], cs = look.colours || {}, art = f.style ? f.style.name : "";
+      const who = (WHO[art] || [])[f.outfit] || {}, woman = !!who.f;
+      const r = (look.build || 1) * k * (woman ? 0.93 : 1);
       const has = (w) => wear.includes(w);
       const tc = TEAM[this.team], glow = scale(tc, 1.0 + heat), team = scale(tc, 0.55), faint = scale(tc, 0.35 + 0.5 * heat);
       mesh.rim = scale(tc, 0.9 + 1.6 * heat); mesh.fade = gone;
+      this.rigid = []; this.glow = glow; this.eyes = f.rushing || f.focus >= 1 ? scale(tc, 3) : ZERO; this.gone = gone; this.rim = mesh.rim;
       const skin = colour(cs.skin || "skin_tan"), hairc = colour(cs.hair || "hair_black");
-      const topc = cs.top ? colour(cs.top) : null, bottom = cs.bottom ? colour(cs.bottom) : null;
+      const dyed = (name) => { const c = colour(name); return c[0] + c[1] + c[2] > 1.6 ? scale(c, 0.66) : c; };          // (white cloth keeps its folds)
+      const topc = cs.top ? dyed(cs.top) : null, bottom = cs.bottom ? dyed(cs.bottom) : null;
       const extra = colour(cs.extra || "white"), hatc = colour(cs.hat || cs.hair || "black");
-      const SK = { c: skin, g: 0.12 }, BARE = { ...SK, k: MUSCLE };
+      const BARE = { c: skin, g: 0.12, k: SKIN };
       const sr = (profile, more = 0) => profile.map(([s, v]) => [s, (v + more) * r]);
+      const key = `${art}|${f.outfit}|${this.team}|`, cloth = scale(topc || extra, 0.8);
 
       // --- legs and feet
+      const feet = FEET[art] || "bare", inner = scale(L, -side);
       for (const leg of ["fl", "bl"]) {
-        const a = J[leg + "0"], kn = J[leg + "1"], sole = J[leg + "2"];
-        const shin = norm(sub(sole, kn)), ank = add(sole, scale(shin, -0.075 * k));
-        mesh.limb(a, kn, ank, L, bottom ? 1.2 : 0, 2, sr(LEG), () => BARE, { n: bottom ? 5 : 12 });
+        const a = J[leg + "0"], kn = J[leg + "1"], sole = J[leg + "2"], sg = leg === "fl" ? 1 : -1;
+        const shin = norm(sub(sole, kn)), ank = add(sole, scale(shin, -0.07 * k));
+        mesh.limb(a, kn, ank, L, bottom ? 1.2 : 0, 2, sr(LEG), () => BARE, { n: bottom ? 6 : 18, M: 14 });
+        if (!bottom) mesh.egg(add(kn, scale(F, 0.02 * k)), [L, shin, F], [0.04 * r, 0.05 * r, 0.04 * r], skin, { g: 0.12, N: 10, V: 8, k: SKIN });     // the knee
         if (bottom) {
-          const loose = has("hakama") ? [[0, 0.118], [0.5, 0.13], [1, 0.13], [1.6, 0.16], [1.9, 0.175]]
-            : has("flare") ? [[0, 0.112], [0.4, 0.112], [1, 0.084], [1.5, 0.105], [1.9, 0.14]]
-            : [[0, 0.112], [0.3, 0.114], [0.7, 0.097], [1, 0.084], [1.35, 0.09], [1.7, 0.085], [1.86, 0.074]];
-          const end = loose[loose.length - 1][0];
-          mesh.limb(a, kn, ank, L, 0, end, sr(loose), (s) => ({ c: bottom, g: 0.02, k: has("hakama") ? CLOTH : PIPED, e: s > end - 0.06 ? faint : ZERO }), { n: 14 });
+          const loose = has("hakama") ? [[0, 0.118], [0.5, 0.134], [1, 0.138], [1.6, 0.175], [1.92, 0.2]]
+            : has("flare") ? [[0, 0.112], [0.4, 0.114], [1, 0.084], [1.5, 0.11], [1.9, 0.15]]
+            : [[0, 0.114], [0.3, 0.119], [0.7, 0.103], [1, 0.09], [1.3, 0.101], [1.62, 0.098], [1.78, 0.072], [1.86, 0.058]];
+          const end = loose[loose.length - 1][0], pleat = has("hakama") ? PLEATS : CLOTH;
+          mesh.limb(a, kn, ank, L, 0, end, sr(loose), (s) => ({ c: bottom, g: 0.02, k: pleat, e: s > end - 0.05 ? faint : ZERO }), { n: 16, M: 18 });
         }
-        if (has("trunks")) mesh.limb(a, kn, ank, L, 0, 0.62, sr([[0, 0.125], [0.62, 0.142]]), (s) => ({ c: s > 0.52 ? extra : team, e: s > 0.52 ? faint : scale(tc, 0.06), g: 0.25, k: CLOTH }), { n: 5 });
-        if (has("shin")) mesh.limb(a, kn, ank, L, 1.12, 1.88, sr(LEG, 0.014), () => ({ c: extra, g: 0.2, e: scale(tc, 0.06) }), { n: 5 });
-        if (has("wraps") && !bottom) mesh.limb(a, kn, ank, L, 1.72, 2, sr(LEG, 0.006), () => ({ c: colour("white"), g: 0 }), { n: 3 });
+        if (has("trunks")) mesh.limb(a, kn, ank, L, 0, 0.64, sr([[0, 0.125], [0.3, 0.14], [0.64, 0.158]]), (s) => ({ c: s > 0.54 ? extra : scale(team, 0.8), e: s > 0.54 ? faint : scale(tc, 0.05), g: 0.3, k: CLOTH }), { n: 8, M: 18 });
+        if (has("shin")) mesh.limb(a, kn, ank, L, 1.12, 1.88, sr(LEG, 0.014), () => ({ c: extra, g: 0.2, e: scale(tc, 0.06) }), { n: 6, M: 14 });
+        if (has("wraps") && !bottom) mesh.limb(a, kn, ank, L, 1.72, 2, sr(LEG, 0.006), () => ({ c: colour("white"), g: 0, k: CLOTH }), { n: 4, M: 12 });
         // the foot: flat on the floor, or square to the shin in the air
         const sf = shin[0] * F[0] + shin[2] * F[2], su = shin[1];
         let toe = norm(add(scale(F, -su), [0, sf, 0]));
         if (su < 0) toe = norm(mix3(toe, F, clamp01(1 - (sole[1] - 0.04) / 0.14)));
         const top = norm(sub(scale(shin, -1), scale(toe, -(shin[0] * toe[0] + shin[1] * toe[1] + shin[2] * toe[2]))));
-        const o = add(sole, scale(top, 0.036 * k)), fr = (z, a1, b1) => ({ p: add(o, scale(toe, z * k)), a: a1 * r, b: b1 * r, ...SK });
-        mesh.loft([fr(-0.055, 0.026, 0.026), fr(-0.02, 0.037, 0.036), fr(0.05, 0.042, 0.034), fr(0.12, 0.047, 0.025), fr(0.17, 0.036, 0.016)], L, { M: 8 });
+        mesh.loft([{ p: add(ank, scale(shin, -0.01 * k)), a: 0.036 * r, b: 0.037 * r, ...BARE }, { p: add(sole, scale(top, 0.04 * k)), a: 0.033 * r, b: 0.038 * r, ...BARE }], L, { M: 12 });
+        this.part(key + "foot", (m) => PARTS.foot(m, feet, { skin, team }), add(sole, scale(top, 0.036 * k)), scale(inner, -sg), top, toe, r * 1.02);
       }
 
-      // --- the body, from the hips to the neck
+      // --- the body, from the hips to the neck: one skin, its muscles in it
       const spine = sub(J.neck, J.hip), off = topc ? 0.012 : 0;
-      const trunk = (t, a, d, push = 0) => ({ p: add(add(J.hip, scale(spine, t)), scale(front, push * k)), a: a * r, b: d * r, side: norm(mix3(scale(L, side), across, clamp01(t))) });
-      mesh.loft([
-        trunk(-0.1, 0.1, 0.085), trunk(0, 0.142 + off, 0.108 + off), trunk(0.16, 0.134 + off, 0.1 + off), trunk(0.32, 0.126 + off, 0.092 + off, 0.004),
-        trunk(0.5, 0.145 + off, 0.103 + off, 0.01), trunk(0.68, 0.171 + off, 0.117 + off, 0.014), trunk(0.82, 0.18 + off, 0.112 + off, 0.008), trunk(0.93, 0.15, 0.088), trunk(1.0, 0.09, 0.066), trunk(1.05, 0.06, 0.058),
-      ].map((R, i) => ({ ...R, c: i < 1 && bottom ? bottom : topc || skin, g: topc ? 0.03 : 0.14, k: topc ? CLOTH : MUSCLE })), L, { M: 16 });
-      const nape = add(J.neck, scale(up, -0.02 * k));
-      mesh.loft([{ p: nape, a: 0.062 * r, b: 0.06 * r, ...SK }, { p: mix3(nape, J.head, 0.5), a: 0.053 * r, b: 0.054 * r, ...SK }, { p: J.head, a: 0.05 * r, b: 0.052 * r, ...SK }], L, { M: 10 });
+      const open = topc && !has("robe") && (has("gi") || has("hakama") || has("sash"));         // (a collar that shows the chest)
+      const low = bottom || scale(team, 0.8);
+      mesh.torso(TORSO, (t, push) => {
+        const s = norm(mix3(scale(L, side), across, clamp01(t))), d = s[0] * front[0] + s[1] * front[1] + s[2] * front[2];
+        return { o: add(add(J.hip, scale(spine, t)), scale(front, push * k)), s, f: norm(sub(front, scale(s, d))) };
+      }, r, { bare: !topc, woman, off, skin, top: topc, low, open });
+      const nape = add(J.neck, scale(up, -0.025 * k)), throat = add(J.head, scale(up, -0.03 * k));
+      mesh.loft([{ p: nape, a: 0.084 * r, b: 0.068 * r, ...BARE }, { p: mix3(nape, throat, 0.4), a: (woman ? 0.055 : 0.065) * r, b: (woman ? 0.056 : 0.062) * r, ...BARE }, { p: throat, a: (woman ? 0.048 : 0.06) * r, b: 0.056 * r, ...BARE }], L, { M: 16 });
+      for (const [arm, s] of [["fa0", 1], ["ba0", -1]]) {                    // from the neck down to the shoulders
+        const n = add(mix3(nape, throat, 0.3), scale(front, -0.014 * k)), c = add(J[arm], scale(up, 0.02 * r)), look = topc ? { c: topc, g: 0.03, k: CLOTH } : BARE;
+        mesh.loft([{ p: add(n, scale(across, s * 0.02 * r)), a: 0.028 * r, b: 0.032 * r }, { p: mix3(n, c, 0.5), a: (0.036 + off * 0.6) * r, b: 0.044 * r }, { p: c, a: (0.05 + off * 0.5) * r, b: 0.054 * r }].map((R, i) => ({ ...R, ...(i ? look : BARE) })), front, { M: 12 });
+      }
       const on = (t, lat, d) => add(add(add(J.hip, scale(spine, t)), scale(across, lat * r)), scale(front, d * r));
       const axes = [across, up, front];
-      if (!topc) for (const s of [1, -1]) {                // a bare chest: its muscles
-        mesh.egg(on(0.75, s * 0.076, 0.08), axes, [0.088 * r, 0.068 * r, 0.044 * r], skin, { g: 0.14, N: 10, V: 6 });
-        for (let i = 0; i < 3; i++) mesh.egg(on(0.24 + i * 0.12, s * 0.034, 0.077 + i * 0.004), axes, [0.036 * r, 0.034 * r, 0.02 * r], skin, { g: 0.14, N: 8, V: 5 });
-      }
       const edge = { e: scale(glow, 0.75) };
-      if (has("vest") && topc) for (const s of [1, -1]) mesh.strand([on(0.96, s * 0.07, 0.05), on(0.7, s * 0.05, 0.128), on(0.1, s * 0.05, 0.118)], across, 0.012, 0.012, team, edge);
-      if (has("gi") || (topc && has("sash")) || has("hakama")) {          // lapels crossing over, edged with light
-        mesh.strand([on(0.98, 0.085, 0.02), on(0.86, 0.075, 0.1), on(0.55, 0.005, 0.124), on(0.1, -0.06, 0.112)], across, 0.013 * r, 0.013 * r, team, edge);
-        mesh.strand([on(0.98, -0.085, 0.02), on(0.86, -0.075, 0.1), on(0.6, -0.018, 0.121)], across, 0.013 * r, 0.013 * r, team, edge);
+      if (has("vest") && topc) for (const s of [1, -1]) mesh.strand([on(0.98, s * 0.075, 0.03), on(0.84, s * 0.062, 0.106), on(0.7, s * 0.05, 0.132), on(0.1, s * 0.05, 0.124)], across, 0.009, 0.009, team, edge);
+      if (open) {                                                           // the collar, crossing over, its edge alight
+        const left = [on(1.0, 0.07, -0.03), on(0.93, 0.08, 0.05), on(0.8, 0.062, 0.118), on(0.55, 0.005, 0.132), on(0.1, -0.06, 0.122)], right = [on(1.0, -0.07, -0.03), on(0.93, -0.08, 0.05), on(0.8, -0.062, 0.114), on(0.6, -0.014, 0.126)];
+        for (const line of [right, left]) {
+          mesh.strand(line, across, 0.021 * r, 0.021 * r, cloth, { flat: 0.95, M: 8, k: CLOTH });
+          mesh.strand(line.map((p) => add(p, add(scale(front, 0.016 * r), scale(across, (line === left ? -1 : 1) * 0.014 * r)))), across, 0.0055 * r, 0.0055 * r, team, edge);
+        }
       }
       const thighs = mix3(mix3(J.fl0, J.fl1, 0.5), mix3(J.bl0, J.bl1, 0.5), 0.5), kneegap = sub(J.fl1, J.bl1);
       const spread = Math.min(0.16, Math.hypot(kneegap[0], kneegap[1], kneegap[2]) * 0.2);
       if (has("gi")) mesh.loft([{ p: J.hip, a: 0.158 * r, b: 0.125 * r }, { p: mix3(J.hip, thighs, 0.5), a: 0.172 * r, b: (0.13 + spread * 0.5) * r }, { p: thighs, a: 0.18 * r, b: (0.135 + spread) * r }]
-        .map((R, i) => ({ ...R, c: topc || skin, e: i === 2 ? faint : ZERO, g: 0.02, k: CLOTH })), L, { M: 16, open: true });
+        .map((R, i) => ({ ...R, c: topc || skin, e: i === 2 ? faint : ZERO, g: 0.02, k: CLOTH })), L, { M: 22, open: true });
+      if (has("tiger")) {                                                   // a tiger's skin round the hips
+        mesh.loft([0, 0.35, 0.7, 1].map((t, i) => ({ p: mix3(J.hip, thighs, t * 1.25), a: (0.158 + t * 0.03) * r, b: (0.125 + t * (0.02 + spread)) * r, c: [0.9, 0.36, 0.05], e: i === 3 ? faint : ZERO, g: 0.03, k: TIGER })), L, { M: 26, open: true });
+      }
       if (has("robe")) {
         const knees = mix3(J.fl1, J.bl1, 0.5);
-        mesh.loft([0, 0.35, 0.7, 1.05].map((t, i) => ({ p: mix3(J.hip, knees, t), a: (0.155 + t * 0.06) * r, b: (0.12 + t * (0.07 + spread * 1.4)) * r, c: topc || extra, e: i === 3 ? faint : ZERO, g: 0.02, k: CLOTH })), L, { M: 16, open: true });
-        mesh.strand([on(0.97, 0.1, 0.0), on(0.8, 0.08, 0.122), on(0.45, -0.04, 0.125), on(0.05, -0.12, 0.06)], across, 0.02 * r, 0.02 * r, topc || extra, { e: scale(tc, 0.3) });
+        mesh.loft([0, 0.25, 0.5, 0.78, 1.05].map((t, i) => ({ p: mix3(J.hip, knees, t), a: (0.155 + t * 0.06) * r, b: (0.12 + t * (0.07 + spread * 1.4)) * r, c: topc || extra, e: i === 4 ? faint : ZERO, g: 0.02, k: CLOTH })), L, { M: 24, open: true });
+        for (const q of [0, 0.032, 0.064]) mesh.strand([on(1.0, 0.1 - q, -0.03), on(0.9, 0.1 - q, 0.07), on(0.75, 0.075 - q, 0.128), on(0.45, -0.03 - q, 0.126), on(0.1, -0.1 - q * 0.5, 0.09)], across, 0.02 * r, 0.02 * r, scale(topc || extra, 1 - q * 4), { flat: 0.9, M: 8, k: CLOTH, e: q ? ZERO : scale(tc, 0.12) });
       }
       // the belt, sash, cord or waistband: the fighter's own colour, and it shines
       const bw = has("trunks") || has("sash") || has("hakama") ? 0.1 : 0.06;
-      mesh.loft([-bw / 2, 0, bw / 2].map((t, i) => ({ ...trunk(0.06 + t, 0, 0), a: (0.15 + off + (i === 1 ? 0.008 : 0)) * r, b: (0.117 + off + (i === 1 ? 0.008 : 0)) * r, c: team, e: glow, g: 0.1 })), L, { M: 16, open: true });
+      const ring = (t, more) => ({ p: add(J.hip, scale(spine, 0.06 + t)), side: norm(mix3(scale(L, side), across, 0.06)), a: (0.152 + off + more) * r, b: (0.119 + off + more) * r });
+      mesh.loft([-bw / 2, -bw * 0.3, -0.001, 0.001, bw * 0.3, bw / 2].map((t, i) => ({ ...ring(t, i === 1 || i === 4 ? 0.009 : i === 0 || i === 5 ? 0 : 0.0055), c: team, e: scale(glow, i === 2 || i === 3 ? 0.55 : 0.9), g: 0.1 })), L, { M: 26, open: true });
       if ("knot_t" in pts) {
-        const knot = on(0.04, 0.02, 0.135), end = (lat, t) => mix3(knot, P("knot_t", side * lat), t), cloth = { e: glow, flat: 0.35 };
-        mesh.egg(knot, axes, [0.024, 0.022, 0.02], team, { e: glow, N: 6, V: 4 });
+        const knot = on(0.04, 0.02, 0.14), end = (lat, t) => mix3(knot, P("knot_t", side * lat), t), cloth = { e: glow, flat: 0.3 };
+        mesh.egg(knot, axes, [0.028, 0.019, 0.018], team, { e: glow, N: 10, V: 7 });
         mesh.strand([knot, add(end(0.05, 0.6), scale(F, 0.03)), end(0.06, 1)], L, 0.016, 0.02, team, cloth);
         mesh.strand([knot, add(end(-0.02, 0.5), scale(F, 0.03)), end(-0.05, 0.85)], L, 0.016, 0.02, team, cloth);
       }
-      if (!wear.length || has("sash")) { const o = on(0.05, 0, -0.12); mesh.strand([o, mix3(o, P("tail", side * 0.04), 0.6), P("tail", side * 0.06)], L, 0.03, 0.042, team, { e: scale(glow, 0.7), flat: 0.25 }); }
-      if (has("beads")) for (let i = 0; i < 13; i++) {
-        const w = (i / 12 - 0.5) * 2;
-        mesh.egg(on(0.95 - 0.3 * (1 - w * w), w * 0.085, 0.07 + 0.055 * (1 - w * w)), axes, [0.015, 0.015, 0.015], extra, { g: 0.5, N: 6, V: 4 });
+      if (!wear.length || has("sash")) for (const [a, b, w] of [[0.04, 0.06, 1], [-0.03, -0.05, 0.85]]) { const o = on(0.05, a * 0.6, -0.12), e = mix3(o, P("tail", side * b), 0.6 + 0.4 * w); mesh.strand([o, mix3(o, e, 0.55), e], L, 0.026, 0.038, team, { e: scale(glow, 0.7), flat: 0.22 }); }
+      if (has("monkeytail")) {                                              // long, and never quite still
+        const t = this.sway || 0, o = on(0.02, 0, -0.1), b = (x, y, z) => add(add(add(o, scale(F, -x * k)), [0, y * k, 0]), scale(L, z * k)), w = Math.sin(t * 2.1) * 0.05;
+        const dip = Math.max(-0.2, 0.12 - o[1]);
+        mesh.strand([o, b(0.14, Math.max(dip, -0.12), w * 0.4), b(0.34, Math.max(dip, -0.1 + w), w), b(0.48, 0.1 + w, w * 1.6), b(0.44, 0.31 + w, w * 2), b(0.3, 0.36 + w, w * 2), b(0.27, 0.25 + w, w * 1.8)], L, 0.025 * r, 0.013 * r, scale(hairc, 1.1), { M: 10, k: PARTS.HAIR });
+      }
+      if (has("beads")) for (let i = 0; i < 17; i++) {
+        const w = (i / 16 - 0.5) * 2, z = 1 - w * w;
+        mesh.egg(on(0.97 - 0.33 * z, w * 0.09, 0.05 + 0.085 * Math.sqrt(z)), axes, [0.0145, 0.0145, 0.0145], extra, { g: 0.6, N: 8, V: 6 });
       }
       if (has("scarf")) {
-        mesh.loft([0.93, 1.02, 1.1].map((t, i) => ({ ...trunk(t, i === 1 ? 0.1 : 0.084, i === 1 ? 0.098 : 0.082), c: extra, e: scale(tc, 0.12) })), L, { M: 12, open: true });
-        mesh.strand([on(1.0, 0, -0.07), P("scarf1", side * 0.04), P("scarf2", side * 0.09)], L, 0.034, 0.055, extra, { e: scale(tc, 0.16), flat: 0.2 });
+        for (const [y, w] of [[0.95, 0.1], [1.03, 0.092]]) mesh.loft([0, 0.25, 0.5, 0.75, 1].map((q) => { const b = Math.sin(q * Math.PI); return { p: add(J.hip, scale(spine, y + q * 0.09)), side: across, a: (w - 0.018 + 0.02 * b) * r, b: (w - 0.018 + 0.02 * b) * r, c: extra, e: scale(tc, 0.08), k: CLOTH }; }), L, { M: 18, open: true });
+        mesh.strand([on(1.0, 0, -0.07), P("scarf1", side * 0.04), P("scarf2", side * 0.09)], L, 0.034, 0.055, extra, { e: scale(tc, 0.12), flat: 0.2, M: 8, k: CLOTH });
+        mesh.strand([on(1.0, 0.03, -0.07), add(P("scarf1", side * 0.09), [0, -0.05, 0]), add(P("scarf2", side * 0.16), [0, -0.09, 0])], L, 0.03, 0.045, scale(extra, 0.85), { e: scale(tc, 0.1), flat: 0.2, M: 8, k: CLOTH });
       }
       if (has("gourd")) {
-        const g0 = add(P("gourd", side * 0.14), scale(F, -0.03)), upright = [L, [0, 1, 0], F];
-        mesh.egg(g0, upright, [0.062, 0.066, 0.062], colour("straw"), { g: 0.4 });
-        mesh.egg(add(g0, [0, 0.085, 0]), upright, [0.036, 0.04, 0.036], colour("straw"), { g: 0.4, N: 8, V: 6 });
+        const g0 = add(P("gourd", side * 0.14), scale(F, -0.03)), upright = [L, [0, 1, 0], F], g = [0.5, 0.19, 0.05];
+        mesh.egg(g0, upright, [0.062, 0.066, 0.062], g, { g: 0.6, N: 16, V: 12 });
+        mesh.egg(add(g0, [0, 0.085, 0]), upright, [0.036, 0.04, 0.036], g, { g: 0.6, N: 12, V: 9 });
+        mesh.loft([0.05, 0.062].map((y) => ({ p: add(g0, [0, y, 0]), a: 0.035, b: 0.035, c: team, e: glow })), L, { M: 12, open: true });
+        mesh.egg(add(g0, [0, 0.13, 0]), upright, [0.012, 0.016, 0.012], [0.2, 0.06, 0.03], { N: 8, V: 6 });
       }
 
       // --- arms and hands
       const covered = !!(topc && cs.sleeves), gloves = !!(f.style && f.style.gloves);
+      const palm = this.pose.palm, kind = gloves ? "glove" : f.weapon || palm <= 0.5 ? "fist" : palm > 2.5 ? "beak" : palm > 1.5 ? "claw" : "open";
       for (const arm of ["fa", "ba"]) {
-        const a = J[arm + "0"], el = J[arm + "1"], h = J[arm + "2"];
-        mesh.limb(a, el, h, L, 0, 1.96, sr(ARM), () => BARE, { n: 12 });
+        const a = J[arm + "0"], el = J[arm + "1"], h = J[arm + "2"], sg = side * (arm === "fa" ? 1 : -1);
+        mesh.limb(a, el, h, L, covered ? 1 : 0, 1.96, sr(woman ? SLIM : ARM), () => BARE, { n: covered ? 8 : 18, M: 14 });
         if (covered) {
-          const cut = has("sleeves") ? [[0, 0.08], [0.5, 0.072], [1, 0.076], [1.5, 0.105], [1.8, 0.125]] : has("gi") ? [[0, 0.08], [0.5, 0.073], [1, 0.073], [1.55, 0.08]] : [[0, 0.076], [0.5, 0.064], [1, 0.054], [1.4, 0.054], [1.85, 0.04]];
+          const cut = has("sleeves") ? [[0, 0.084], [0.5, 0.078], [1, 0.082], [1.5, 0.112], [1.8, 0.135]] : has("gi") || has("hakama") ? [[0, 0.084], [0.5, 0.08], [1, 0.082], [1.55, 0.094]] : [[0, 0.08], [0.5, 0.068], [1, 0.057], [1.4, 0.056], [1.85, 0.04]];
           const end = cut[cut.length - 1][0];
-          mesh.limb(a, el, h, L, 0, end, sr(cut), (s) => ({ c: topc, g: 0.02, k: has("sleeves") ? CLOTH : PIPED, e: s > end - 0.07 ? faint : ZERO }), { n: 12 });
-        } else if (topc && !has("vest") && !has("robe")) mesh.limb(a, el, h, L, 0, 0.5, sr([[0, 0.08], [0.5, 0.074]]), () => ({ c: topc, g: 0.02, k: CLOTH }), { n: 4 });
-        if (has("wraps")) mesh.limb(a, el, h, L, 1.45, 1.97, sr(ARM, 0.007), () => ({ c: extra, g: 0, e: scale(tc, 0.05) }), { n: 5 });
-        if (has("armbands")) mesh.limb(a, el, h, L, 0.42, 0.58, sr(ARM, 0.012), () => ({ c: team, e: glow }), { n: 2 });
-        const out = norm(sub(h, el)), over = norm(crossv(out, L)), ax = [L, out, over];
-        if (gloves) {
-          const g = { e: scale(tc, 0.28), g: 0.5 };
-          mesh.egg(add(h, scale(out, 0.03)), ax, [0.073 * r, 0.088 * r, 0.073 * r], team, g);
-          mesh.egg(add(h, add(scale(out, 0.01), scale(over, -0.05 * r))), ax, [0.03 * r, 0.05 * r, 0.03 * r], team, { ...g, N: 8, V: 5 });
-          mesh.loft([-0.065, -0.03].map((d) => ({ p: add(h, scale(out, d)), a: 0.053 * r, b: 0.053 * r, c: extra, e: faint })), L, { M: 10 });
-        } else if (this.pose.palm > 1.5 && !f.weapon) {                    // the tiger's claw, or the crane's beak
-          const beak = this.pose.palm > 2.5;
-          mesh.egg(add(h, scale(out, 0.015)), ax, [0.021 * r, 0.044 * r, 0.036 * r], skin, { g: 0.1, N: 8, V: 6 });
-          for (let i = 0; i < 5; i++) {
-            const a = (i - 2) / 2, wide = beak ? 0.012 : 0.03, b0 = add(add(h, scale(out, 0.045)), scale(over, a * wide));
-            const b1 = add(b0, add(scale(out, beak ? 0.035 : 0.034), scale(over, a * (beak ? -0.004 : 0.012))));
-            const tip = add(b1, beak ? add(scale(out, 0.012), scale(up, -0.04)) : add(scale(out, 0.012), scale(L, -side * 0.026)));
-            mesh.strand([b0, b1, tip], L, 0.0105, 0.006, skin, { M: 5 });
-          }
-        } else if (this.pose.palm > 0.5 && !f.weapon) {                    // an open hand
-          mesh.egg(add(h, scale(out, 0.02)), ax, [0.019 * r, 0.046 * r, 0.037 * r], skin, { g: 0.1, N: 8, V: 6 });
-          for (let i = 0; i < 4; i++) {
-            const b0 = add(add(h, scale(out, 0.05)), scale(over, (i - 1.5) * 0.018));
-            mesh.strand([b0, add(b0, scale(out, 0.033)), add(add(b0, scale(out, 0.062 - Math.abs(i - 1.3) * 0.006)), scale(over, (i - 1.5) * 0.004))], L, 0.0095, 0.007, skin, { M: 5 });
-          }
-          mesh.strand([add(h, scale(over, 0.028)), add(add(h, scale(over, 0.052)), scale(out, 0.03))], L, 0.012, 0.008, skin, { M: 5 });
-        } else {                                                       // a fist
-          mesh.egg(add(h, scale(out, 0.028)), ax, [0.037 * r, 0.046 * r, 0.044 * r], has("wraps") ? extra : skin, { g: 0.1, N: 10, V: 7, shape: (x, y, z) => [x, y > 0.5 ? 0.5 + (y - 0.5) * 0.55 : y, z] });
-        }
+          mesh.limb(a, el, h, L, 0, end, sr(cut), (s) => ({ c: topc, g: 0.02, k: CLOTH, e: s > end - 0.06 ? faint : ZERO }), { n: 16, M: 16 });
+          if (end < 1.7 || has("sleeves")) mesh.limb(a, el, h, L, end - 0.16, end - 0.01, sr([[0, cut[cut.length - 1][1] * 0.9]]), () => ({ c: scale(topc, 0.25) }), { n: 2, M: 16 });       // (dark inside)
+        } else if (topc && !has("vest") && !has("robe")) mesh.limb(a, el, h, L, 0, 0.5, sr([[0, 0.086], [0.5, 0.08]]), () => ({ c: topc, g: 0.02, k: CLOTH }), { n: 6, M: 16 });
+        if (has("wraps") || has("fur")) mesh.limb(a, el, h, L, has("fur") ? 1.5 : 1.35, 1.96, sr(ARM, has("fur") ? 0.016 : 0.0055), () => ({ c: has("fur") ? scale(hairc, 1.2) : extra, g: 0, k: has("fur") ? PARTS.HAIR : CLOTH }), { n: 6, M: 14 });
+        if (has("armbands")) mesh.limb(a, el, h, L, 0.46, 0.58, sr([[0, 0.076]]), () => ({ c: team, e: glow }), { n: 2, M: 16 });
+        const out = norm(sub(h, el)), over = norm(crossv(out, L)), x = scale(norm(crossv(over, out)), sg);
+        this.part(key + kind, (m) => PARTS.hand(m, kind, { skin, team, extra, wrap: has("wraps") }), h, x, out, over, r * (woman ? 0.96 : 1.04));
       }
 
       // --- weapons
@@ -361,89 +445,43 @@
         const w0 = P("w0", this.hand), w1 = P("w1", this.hand), way = norm(sub(w1, w0));
         if (f.weapon === "staff") {
           const shod = (t) => t < 0.105 || t > 0.895;
-          mesh.loft([0, 0.02, 0.1, 0.11, 0.89, 0.9, 0.98, 1].map((t) => ({ p: mix3(w0, w1, t), a: 0.016, b: 0.016, c: shod(t) ? team : colour("brown"), e: shod(t) ? scale(glow, 1.5) : ZERO, g: 0.5 })), L, { M: 8 });
+          mesh.loft([0, 0.02, 0.1, 0.11, 0.89, 0.9, 0.98, 1].map((t) => ({ p: mix3(w0, w1, t), a: 0.016, b: 0.016, c: shod(t) ? team : scale(colour("brown"), 0.7), e: shod(t) ? scale(glow, 1.5) : ZERO, g: 0.6 })), L, { M: 12 });
         } else {
           const wh = P("wh", this.hand), bow = scale(crossv(L, way), 0.02 * side);
-          mesh.loft([wh, w0].map((p) => ({ p, a: 0.015, b: 0.019, c: [0.03, 0.03, 0.05], e: scale(tc, 0.1), g: 0.2 })), L, { M: 8 });
-          mesh.loft([0, 0.012].map((d) => ({ p: add(w0, scale(way, 0.02 + d)), a: 0.04, b: 0.044, c: colour("gold"), g: 0.7 })), L, { M: 10 });
-          mesh.loft([0.03, 0.3, 0.6, 0.85, 0.96, 1].map((t) => ({ p: add(mix3(w0, w1, t), scale(bow, 4 * t * (1 - t))), a: t < 1 ? 0.0045 : 0.0014, b: 0.019 * (t < 0.95 ? 1 : t < 1 ? 0.6 : 0.15), c: [0.75, 0.8, 0.9], e: add([0.12, 0.14, 0.18], scale(tc, 0.5 + heat)), g: 0.85 })), L, { M: 6 });
+          mesh.loft(Array.from({ length: 15 }, (_, i) => ({ p: mix3(wh, w0, i / 14), a: 0.014 + (i % 2) * 0.0022, b: 0.018 + (i % 2) * 0.0022, c: i % 2 ? [0.03, 0.03, 0.05] : [0.3, 0.28, 0.26], e: scale(tc, 0.06), g: 0.2 })), L, { M: 10 });
+          mesh.loft([0, 0.006, 0.012].map((d, i) => ({ p: add(w0, scale(way, 0.02 + d)), a: 0.04 + (i === 1 ? 0.003 : 0), b: 0.044 + (i === 1 ? 0.003 : 0), c: [0.85, 0.5, 0.1], g: 0.85 })), L, { M: 18 });
+          mesh.loft([0.03, 0.3, 0.6, 0.85, 0.96, 1].map((t) => ({ p: add(mix3(w0, w1, t), scale(bow, 4 * t * (1 - t))), a: t < 1 ? 0.0045 : 0.0014, b: 0.019 * (t < 0.95 ? 1 : t < 1 ? 0.6 : 0.15), c: [0.75, 0.8, 0.9], e: add([0.12, 0.14, 0.18], scale(tc, 0.5 + heat)), g: 0.9 })), L, { M: 6 });
         }
       }
-      this.build_head(mesh, { skin, hairc, hatc, team, glow, tc, has, look, pts, r: k });
+      this.build_head(mesh, { key, who, skin, hairc, hatc, extra, team, glow, has, look, pts, r: k * (woman ? 0.97 : 1) });
     }
 
-    build_head(mesh, { skin, hairc, hatc, team, glow, tc, has, look, pts, r }) {
+    // The head, where it looks; and what hangs from it and swings.
+    build_head(mesh, { key, who, skin, hairc, hatc, extra, team, glow, has, look, pts, r }) {
       const { J, F, L, P, side, front, f } = this;
       // It looks ahead, at the other one, more than the body's lean would have it.
       const upright = Math.abs(this.turned || 0) < 25 && f.doing !== "down";
       const hy = norm(mix3(sub(J.head, J.neck), [0, 0.17, 0], upright ? 0.55 : 0)), hf = hy[0] * F[0] + hy[2] * F[2];
       const hz = Math.abs(hy[1]) + Math.abs(hf) < 0.1 ? front : norm(sub(scale(F, hy[1]), [0, hf, 0]));
-      const hx = norm(crossv(hy, hz)), ax = [hx, hy, hz], C = add(J.head, scale(hy, 0.012 * r));
-      const at = (x, y, z) => add(C, add(add(scale(hx, x * r), scale(hy, y * r)), scale(hz, z * r)));
-      const hair = look.hair, hat = look.hat, hood = hair === "hood";
-      mesh.egg(C, ax, [0.079 * r, 0.112 * r, 0.096 * r], hood || hat === "mask" ? hairc : skin, { g: 0.1, N: 16, V: 12,
-        shape: (x, y, z) => { const jaw = Math.max(0, -y); return [x * (1 - 0.32 * jaw * jaw), y, z * (1 - 0.14 * jaw) + (z > 0 ? 0.1 * jaw : -0.02)]; } });
-      if (hood) {                                               // only the eyes show
-        mesh.egg(at(0, 0.014, 0.034), ax, [0.066 * r, 0.026 * r, 0.067 * r], skin, { g: 0.1, N: 12, V: 6 });
-        mesh.egg(at(0, 0.01, -0.012), ax, [0.089 * r, 0.12 * r, 0.1 * r], hairc, { N: 14, V: 10, shape: (x, y, z) => [x, y, z > 0.45 ? 0.45 + (z - 0.45) * 0.3 : z] });
-      } else {
-        mesh.egg(at(0, -0.012, 0.096), ax, [0.013 * r, 0.023 * r, 0.018 * r], skin, { g: 0.1, N: 8, V: 6 });       // the nose,
-        for (const s of [1, -1]) mesh.egg(at(s * 0.078, -0.004, -0.002), ax, [0.012 * r, 0.026 * r, 0.018 * r], skin, { N: 6, V: 5 });   // the ears,
-        mesh.egg(at(0, -0.054, 0.085), ax, [0.025 * r, 0.0065 * r, 0.012 * r], scale(skin, 0.45), { N: 8, V: 4 });       // the mouth
-      }
-      for (const s of [1, -1]) {
-        mesh.egg(at(s * 0.032, 0.016, 0.084), ax, [0.0155 * r, 0.0085 * r, 0.011 * r], [0.9, 0.9, 0.9], { N: 8, V: 5 });
-        mesh.egg(at(s * 0.03, 0.016, 0.0935), ax, [0.0068 * r, 0.0075 * r, 0.004 * r], [0.02, 0.02, 0.03], { e: f.rushing || f.focus >= 1 ? scale(tc, 3) : ZERO, N: 6, V: 4 });
-        if (!hood) mesh.strand([at(s * 0.013, 0.031, 0.094), at(s * 0.034, 0.039, 0.087), at(s * 0.053, 0.033, 0.07)], hy, 0.0068 * r, 0.004 * r, scale(hairc, 0.5), { M: 5 });
-      }
-      const dark = { g: 0.22, N: 14, V: 9 };
-      const tip = (n, lat = 0) => P(n, side * lat);
-      if (!hat) {
-        if (["short", "long", "bun", "wild", "braid", "ponytail", "topknot"].includes(hair)) {       // hair over the skull, back from the brow
-          const g = hair === "wild" ? 1.07 : 1;
-          mesh.egg(at(0, 0.024, -0.016), ax, [0.086 * r * g, 0.104 * r * g, 0.1 * r * g], hairc, { ...dark,
-            shape: (x, y, z) => [x * (y < -0.35 ? 0.82 : 1), y, z * (z > 0.25 && y < 0.5 ? 1 - Math.min(0.6, (z - 0.25) * 1.2) : 1)] });
-        }
-        if (hair === "topknot") {
-          mesh.strand([at(0, 0.1, -0.05), at(0, 0.145, -0.055)], hx, 0.016, 0.014, team, { e: glow });
-          mesh.egg(at(0, 0.165, -0.06), ax, [0.034 * r, 0.036 * r, 0.04 * r], hairc, { ...dark, N: 8, V: 6 });
-        }
-        if (hair === "bun") mesh.egg(at(0, 0.1, -0.085), ax, [0.048 * r, 0.045 * r, 0.048 * r], hairc, { ...dark, N: 10, V: 7 });
-        if (hair === "mohawk") for (let i = 0; i < 10; i++) {
-          const a = -0.55 + i * 0.27, c = Math.cos(a), s = -Math.sin(a);
-          mesh.strand([at(0, 0.02 + 0.08 * c, -0.01 + 0.08 * s), at(0, 0.02 + 0.165 * c, -0.02 + 0.155 * s)], hx, 0.026 * r, 0.007, scale(tc, 0.5), { e: scale(tc, 0.55), M: 5 });
-        }
-        if (hair === "wild") for (let i = 0; i < 20; i++) {
-          const a = i * 2.4, y = 0.95 - i / 20 * 1.2, w = Math.sqrt(Math.max(0, 1 - y * y)), d = [Math.cos(a) * w, y, Math.sin(a) * w];
-          if (d[2] > 0.35 && d[1] < 0.5) continue;
-          mesh.strand([at(d[0] * 0.07, 0.02 + d[1] * 0.085, -0.015 + d[2] * 0.08), at(d[0] * 0.14, 0.02 + d[1] * 0.16, -0.04 + d[2] * 0.15)], hy, 0.032 * r, 0.004, hairc, { M: 5, g: 0.2 });
-        }
-      }
+      const hx = norm(crossv(hy, hz)), s = r * 1.1, C = add(J.head, scale(hy, -0.02 * r));
+      const at = (x, y, z) => add(C, add(add(scale(hx, x * s), scale(hy, y * s)), scale(hz, z * s)));
+      const tip = (n, lat = 0) => P(n, side * lat), hair = look.hair;
+      this.part(key + "head", (m) => PARTS.head(m, { skin, hair: hairc, hatc, extra, team, style: hair, hat: look.hat, wear: look.wear, monk: f.style.name === "Shaolin Staff", ...who }), C, hx, hy, hz, s);
+      const H = { g: 0.3, k: PARTS.HAIR };
       if ("braid" in pts) {
-        const o = at(0, 0.02, -0.085), e = tip("braid");
-        for (let i = 0; i < 8; i++) mesh.egg(mix3(o, e, i / 7), ax, [0.027 - i * 0.0015, 0.027, 0.027 - i * 0.0015], i === 7 ? team : hairc, { ...dark, e: i === 7 ? glow : ZERO, N: 7, V: 5 });
+        const o = at(0, 0.06, -0.1), e = tip("braid"), m = add(mix3(o, e, 0.4), scale(hz, -0.03));
+        for (let i = 0; i < 12; i++) { const t = i / 11, p = mix3(mix3(o, m, t), mix3(m, e, t), t); mesh.egg(add(p, scale(hx, (i % 2 ? 1 : -1) * 0.006)), [hx, hy, hz], [0.026 - i * 0.0012, 0.024, 0.024 - i * 0.001], i === 11 ? team : hairc, { ...H, e: i === 11 ? glow : ZERO, N: 9, V: 7 }); }
       }
       if ("pony" in pts) {
-        const o = at(0, 0.05, -0.11);
-        mesh.egg(o, ax, [0.024, 0.024, 0.02], team, { e: glow, N: 7, V: 5 });
-        mesh.strand([o, add(mix3(o, tip("pony"), 0.45), scale(hz, -0.05)), tip("pony")], L, 0.032, 0.01, hairc, { g: 0.25, M: 7 });
+        const o = at(0, 0.075, -0.1), e = tip("pony");
+        mesh.egg(o, [hx, hy, hz], [0.024, 0.024, 0.02], team, { e: glow, N: 10, V: 7 });
+        for (const [x, w, l] of [[0, 1, 1], [0.022, 0.7, 0.9], [-0.022, 0.7, 0.94]]) { const q = add(mix3(o, e, l), scale(hx, x * 0.6)); mesh.strand([o, add(add(mix3(o, q, 0.35), scale(hz, -0.055)), scale(hx, x)), add(mix3(o, q, 0.75), scale(hz, -0.03)), q], L, 0.03 * w, 0.005, hairc, { ...H, M: 9 }); }
       }
-      if ("lock2" in pts) for (const s of [-0.055, 0, 0.055]) mesh.strand([at(s, 0.03, -0.07), tip("lock1", s * 1.2), tip("lock2", s * 1.5)], L, 0.042, 0.012, hairc, { g: 0.25, M: 7, flat: 0.6 });
-      if ("hood2" in pts) mesh.strand([at(0, 0.03, -0.09), tip("hood1", 0.02), tip("hood2", 0.04)], L, 0.032, 0.04, team, { e: scale(glow, 0.6), flat: 0.22 });
-      if (hat === "kasa") {                                           // a wide straw hat, its rim alight
-        const ring = (a, y, e = ZERO) => ({ p: at(0, 0.07 + y, -0.005), a, b: a, c: hatc, e, g: 0.05 });
-        mesh.loft([ring(0.004, 0.125), ring(0.08, 0.085), ring(0.16, 0.04), ring(0.25, -0.008), ring(0.258, -0.016, glow)], hx, { M: 22, open: true });
-      } else if (hat === "kabuto") {
-        mesh.egg(at(0, 0.032, -0.01), ax, [0.098 * r, 0.108 * r, 0.11 * r], hatc, { g: 0.65, N: 14, V: 9, e: scale(tc, 0.05), shape: (x, y, z) => [x, Math.max(y, -0.05), z] });
-        mesh.loft([[0.1, 0.02], [0.125, -0.03], [0.15, -0.075], [0.152, -0.08]].map(([a, y], i) => ({ p: at(0, y, -0.035), a: a * r, b: a * r, c: hatc, e: i > 2 ? glow : ZERO, g: 0.6 })), hx, { M: 16, open: true });
-        for (const s of [1, -1]) mesh.strand([at(0, 0.08, 0.1), at(s * 0.06, 0.12, 0.125), at(s * 0.105, 0.22, 0.105)], hz, 0.016, 0.005, colour("gold"), { e: [0.5, 0.36, 0.06], g: 0.8, flat: 0.4 });
-      }
-      if (has("headband")) {
-        mesh.loft([0.026, 0.044, 0.062].map((y, i) => ({ p: at(0, y, -0.004), a: (i === 1 ? 0.09 : 0.087) * r, b: (i === 1 ? 0.107 : 0.104) * r, c: team, e: glow })), hx, { M: 16, open: true });
-        for (const s of [0.02, -0.03]) { const o = at(0, 0.044, -0.105); mesh.strand([o, mix3(at(s, 0.04, -0.12), tip("band_t", s), 0.5), tip("band_t", s * 2)], L, 0.014, 0.018, team, { e: glow, flat: 0.25 }); }
-      }
+      if ("lock2" in pts) for (const s of [-0.07, -0.038, 0, 0.038, 0.07]) mesh.strand([at(s * 0.9, 0.05, -0.075 + Math.abs(s) * 0.7), tip("lock1", s * 1.25), tip("lock2", s * 1.5)], L, 0.04, 0.006, scale(hairc, 1 - Math.abs(s)), { ...H, M: 9, flat: 0.7 });
+      if ("hood2" in pts) for (const q of [0.02, -0.02]) mesh.strand([at(0, 0.05, -0.1), tip("hood1", q), tip("hood2", q * 2.2)], L, 0.022, 0.032, team, { e: scale(glow, 0.6), flat: 0.2 });
+      if (has("headband")) for (const s of [0.02, -0.03]) { const o = at(0, 0.048, -0.108); mesh.strand([o, mix3(at(s, 0.044, -0.13), tip("band_t", s), 0.5), tip("band_t", s * 2)], L, 0.012, 0.018, team, { e: scale(glow, 0.8), flat: 0.22 }); }
     }
   }
 
-  MR.fightbody = { K, TEAM, LAYOUT, Mesh, Pose, colour, mix, mix3, clamp01 };
+  MR.fightbody = { K, TEAM, LAYOUT, Mesh, Pose, WHO, FEET, colour, mix, mix3, clamp01 };
 })();
