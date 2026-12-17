@@ -23,10 +23,11 @@ Ride up the gold ramps of the ramp trucks and off the top; take the magenta ramp
 overpasses and the cyan ones across to the bridge. Drop a music file of your own on the game to
 ride to it.
 **The Fight** (https://vidalfontoura.github.io/fight.html): ten martial arts in neon 3D, against the
-computer, in training or just to watch; `h` shows the moves, and a phone has buttons.
+computer, in training or just to watch; `h` shows the moves, and a phone has buttons. LADDER is one
+opponent after another, each harder, until you lose a round, with a leaderboard of its own.
 
 Visits are counted anonymously and without cookies, with [Umami](https://umami.is) (`js/stats.js`).
 
-**Leaderboard.** Saving a score makes its three initials, score and country public. Also kept, and not
+**Leaderboard.** Saving a score makes its three initials, score and country (in The Fight, the martial art too) public. Also kept, and not
 shown: a random id in the player's browser, the rides it made, and the region and city their connection
 suggests. IP addresses are not stored. The visit counts above are separate and not linked to it.

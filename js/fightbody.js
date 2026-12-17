@@ -335,6 +335,15 @@
           mesh.egg(add(h, scale(out, 0.03)), ax, [0.073 * r, 0.088 * r, 0.073 * r], team, g);
           mesh.egg(add(h, add(scale(out, 0.01), scale(over, -0.05 * r))), ax, [0.03 * r, 0.05 * r, 0.03 * r], team, { ...g, N: 8, V: 5 });
           mesh.loft([-0.065, -0.03].map((d) => ({ p: add(h, scale(out, d)), a: 0.053 * r, b: 0.053 * r, c: extra, e: faint })), L, { M: 10 });
+        } else if (this.pose.palm > 1.5 && !f.weapon) {                    // the tiger's claw, or the crane's beak
+          const beak = this.pose.palm > 2.5;
+          mesh.egg(add(h, scale(out, 0.015)), ax, [0.021 * r, 0.044 * r, 0.036 * r], skin, { g: 0.1, N: 8, V: 6 });
+          for (let i = 0; i < 5; i++) {
+            const a = (i - 2) / 2, wide = beak ? 0.012 : 0.03, b0 = add(add(h, scale(out, 0.045)), scale(over, a * wide));
+            const b1 = add(b0, add(scale(out, beak ? 0.035 : 0.034), scale(over, a * (beak ? -0.004 : 0.012))));
+            const tip = add(b1, beak ? add(scale(out, 0.012), scale(up, -0.04)) : add(scale(out, 0.012), scale(L, -side * 0.026)));
+            mesh.strand([b0, b1, tip], L, 0.0105, 0.006, skin, { M: 5 });
+          }
         } else if (this.pose.palm > 0.5 && !f.weapon) {                    // an open hand
           mesh.egg(add(h, scale(out, 0.02)), ax, [0.019 * r, 0.046 * r, 0.037 * r], skin, { g: 0.1, N: 8, V: 6 });
           for (let i = 0; i < 4; i++) {

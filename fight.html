@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-alone>
+<html lang="en" data-alone data-scores="https://mlo-scores.ermac-games.workers.dev">
 <head>
 <meta charset="utf-8">
 <meta name="description" content="The Fight: ten martial arts in neon 3D, in the browser. From the makers of Mona Lisa Overdrive.">
@@ -28,10 +28,10 @@
 <script src="js/py.js?v=202612161640"></script>
 <script src="js/colours.js?v=202612161640"></script>
 <script src="js/sound.js?v=202612161640"></script>
-<script src="js/chase.js?v=202612161640"></script>
+<script src="js/chase.js?v=202612162039"></script>
 <script src="js/gl.js?v=202612161640"></script>
-<script src="js/chasesound.js?v=202612161640"></script>
-<script src="js/chase3d.js?v=202612161640"></script>
+<script src="js/chasesound.js?v=202612162039"></script>
+<script src="js/chase3d.js?v=202612162039"></script>
 <!-- the fight's engine, as it is in the text version -->
 <script src="js/shapes.js?v=202612161640"></script>
 <script src="js/render.js?v=202612161640"></script>
@@ -40,10 +40,14 @@
 <script src="js/arenas.js?v=202612161640"></script>
 <script src="js/fight.js?v=202612161640"></script>
 <script src="js/livefight.js?v=202612161640"></script>
+<!-- what this version adds to it: better kung fu, more to hear -->
+<script src="js/kungfu.js?v=202612161714"></script>
+<script src="js/fightsound.js?v=202612161714"></script>
 <!-- the fight in 3D -->
-<script src="js/fightbody.js?v=202612161640"></script>
+<script src="js/fightbody.js?v=202612161714"></script>
 <script src="js/fight3d.js?v=202612161640"></script>
-<script src="js/fightapp.js?v=202612161640"></script>
+<script src="js/fightladder.js?v=202612161813"></script>
+<script src="js/fightapp.js?v=202612161809"></script>
 <script>
   const oops = (e) => {
     const el = document.getElementById("oops");
@@ -56,7 +60,7 @@
       { sound: q.has("sound") ? q.get("sound") !== "off" : null, music: q.has("music") ? q.get("music") !== "off" : null });
     window.app = app;
     const f = app.fight;
-    // ?fight=Karate,Boxing  ?arena=dojo  ?play  ?watch  ?train
+    // ?fight=Karate,Boxing  ?arena=dojo  ?play  ?watch  ?train  ?ladder
     if (q.get("fight")) {
       const arts = q.get("fight").split(",").map((n) => F.ARTS.find((a) => a.name.toLowerCase().startsWith(n.trim().toLowerCase())));
       if (arts.length === 2 && arts.every(Boolean)) f.reset({ arts });
@@ -68,7 +72,7 @@
     bike.id = "to-bike"; bike.href = "index.html"; bike.textContent = "\u25c0 BIKE";
     bike.addEventListener("keydown", (e) => { if (e.key === "Enter") e.stopPropagation(); });
     app.menu_el.append(bike);
-    for (const how of ["play", "watch", "train"]) if (q.has(how)) app.begin(how === "play" ? "fight" : how);
+    for (const how of ["play", "watch", "train", "ladder"]) if (q.has(how)) app.begin(how === "play" ? "fight" : how);
     // (for screenshots: ?steps=N runs N sixtieths of a second first, ?do=90:high_kick,150:hop gives orders on the way, ?hold stops there)
     const orders = (q.get("do") || "").split(",").filter(Boolean).map((s) => s.split(":"));
     const steps = Number(q.get("steps")) || 0;

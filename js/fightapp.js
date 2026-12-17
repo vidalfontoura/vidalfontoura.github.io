@@ -1,13 +1,14 @@
 "use strict";
 // The fight's program: the menu, the keys (the same as the fight's own), the picture over the picture
-// (health, names, what is called out), the sound and the buttons for a phone.
+// (health, names, what is called out) and the buttons for a phone.
 (function () {
   const { py, R } = MR;
   const { ARTS, ART_NAMES, HEALTH, WALL, INTRO_STEPS, ROUND_STEPS, SLOWMO_NAMES, TRAINING_MOVES } = MR.fight;
   const { ARENA_NAMES } = MR.arenas;
   const { OUTFITS } = MR.costumes;
   const { SmoothFight, FightRenderer, RATE } = MR.fight3d;
-  const { ChaseSounds } = MR.chasesound;
+  const { FightSounds } = MR.fightsound;
+  const { Ladder, Board } = MR.fightladder;
   const COLOUR = ["#58e6ff", "#ff5aa5"], GREEN = "#7dffb2", FONT = "Menlo, Monaco, Consolas, monospace";
   const kept = (name) => { try { return localStorage.getItem(name); } catch (e) { return null; } };
   const keep = (name, value) => { try { localStorage.setItem(name, value); } catch (e) { /* (private mode) */ } };
@@ -18,25 +19,6 @@
     d: "block", D: "block", v: "throw", V: "throw", " ": "rush" };
   const HELD = ["left", "right", "duck", "block"];         // these go on while the key is down
   const ARROW_WINDOW = 400;                                // an arrow and then a blow within this many ms: a special move
-
-  // --- the sound: the fight's effects through the chase's mixing desk, and its music -----------
-  class FightSounds extends ChaseSounds {
-    prepare() {
-      if (this.samples) return;
-      super.prepare();
-      const S = MR.sound, made = S.recipes(new R.Random(7));
-      for (const name of Object.keys(made)) this.samples["f:" + name] = [made[name], S.GAIN[name] * 0.85, S.PRIORITY[name]];
-    }
-    hear(noises, { slow = 0, fighting = false, hot = false, quiet = false } = {}) {
-      if (!this.on || !this.ctx) return;
-      const rate = 1 - 0.38 * slow;
-      for (const [name, u] of noises) if (("f:" + name) in this.samples) this.play("f:" + name, { side: u / WALL, rate: name === "slowdown" ? 1 : rate });
-      this.glide(this.muffle.frequency, 18000 * Math.pow(0.06, slow), 0.08);
-      this.play_track(rate, quiet);
-      this.glide(this.tune.gain, !this.music || this.track ? 0 : quiet ? 0.28 : 0.55, 0.4);
-      this.schedule(rate, { riding: fighting, chased: hot });
-    }
-  }
 
   // --- the picture over the picture ---------------------------------------------------------
   function hud(ctx, app, w, h) {
@@ -93,7 +75,9 @@
     });
     const left = Math.ceil(45 * Math.max(0, 1 - Math.max(0, fight.steps) / ROUND_STEPS));
     glow(fight.training ? "∞" : String(left), w / 2, y - S * 0.25, left <= 10 && !fight.training ? "#ff5a4a" : "#ffffff", { align: "center", size: 2.3, blur: 16 });
-    glow(fight.training ? "TRAINING" : `ROUND ${fight.round}`, w / 2, y + S * 2.15, GREEN, { align: "center", size: 0.72 });
+    const ladder = app.ladder, round = ladder ? `LEVEL ${ladder.level - (ladder.settled && !ladder.lost && ladder.move ? 1 : 0)}` : `ROUND ${fight.round}`;
+    glow(fight.training ? "TRAINING" : round, w / 2, y + S * 2.15, GREEN, { align: "center", size: 0.72 });
+    if (ladder) glow(ladder.total.toLocaleString("en"), w / 2, y + S * 3.05, "#ffd35c", { align: "center", size: 1.15 });
 
     // --- what is said and called out, over their heads
     for (const [text, who, n] of fight.captions) {
@@ -115,9 +99,9 @@
       if (sub) glow(sub, w / 2, h * 0.3 + S * size * 1.15, "#ffffff", { align: "center", size: 1.6, blur: 18 });
     };
     if (fight.over && fight.banner) call(fight.banner[0], fight.banner[1], fight.banner[0] === "K.O." ? "#ff4d5a" : "#ffd35c");
-    else if (!fight.training && fight.intro > INTRO_STEPS / 2) call(`ROUND ${fight.round}`, ARENA_NAMES[fight.arena].toLowerCase(), "#ffffff", 0.8);
+    else if (!fight.training && fight.intro > INTRO_STEPS / 2) call(round, ARENA_NAMES[fight.arena].toLowerCase(), "#ffffff", 0.8);
     else if (!fight.training && (fight.intro > 0 || fight.steps < 5)) call("FIGHT!", null, "#ffd35c", 1.05);
-    if (app.note && app.t < app.note[1]) glow(app.note[0], w / 2, y + S * 4.2, GREEN, { align: "center", size: 1.15 });
+    if (app.note && app.t < app.note[1]) glow(app.note[0], w / 2, y + S * (ladder ? 4.9 : 4.2), GREEN, { align: "center", size: 1.15 });
 
     // --- training: every move, and the ones landed
     if (fight.training) {
@@ -141,13 +125,13 @@
     // --- the keys
     if (!touch) {
       const keys = fight.player != null
-        ? "← → move   ↑ jump   ↓ duck   d block   a z punch   s x kick   w roundhouse   e wall run   v throw   shift power   space combo   h all the moves   esc menu"
+        ? (ladder ? "beat as many as you can   " : "") + "← → move   ↑ jump   ↓ duck   d block   a z punch   s x kick   w roundhouse   e wall run   v throw   shift power   space combo   h all the moves   esc menu"
         : "you are watching:  j join in   r new fighters   b arena   o slow motion (" + fight.slowmo + ")   n sound   m music   p pause   esc menu";
       ctx.font = `${Math.round(S * 0.78)}px ${FONT}`;
       const wide = ctx.measureText(keys).width, fit = Math.min(1, (w - pad * 2) / wide);
       glow(keys, w / 2, h - S * 1.7, "rgba(170,235,255,0.75)", { align: "center", size: 0.78 * fit, bold: false, blur: 4, alpha: 1 - Math.min(1, fight.cinema * 2) });
     }
-    if (app.paused && !app.help) call("PAUSED", touch ? "tap to go on" : "p: go on     esc: menu", "#ffffff", 0.8);
+    if (app.paused && !app.help && !app.scores.open) call("PAUSED", touch ? "tap to go on" : "p: go on     esc: menu", "#ffffff", 0.8);
   }
 
   // --- the page around it: the menu, the moves, the buttons --------------------------------------
@@ -167,10 +151,11 @@
     #menu .place .pick b { font-size: clamp(11px, 2.1vh, 15px); }
     #menu button { pointer-events: auto; font: inherit; color: inherit; background: none; border: 0; padding: .7em .9em; cursor: pointer; touch-action: manipulation; }
     #menu button:hover { color: #fff; text-shadow: 0 0 10px currentColor; }
-    #menu .go { display: flex; gap: 14px; justify-content: center; margin-top: 2vh; }
+    #menu .go { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; justify-content: center; margin-top: 2vh; }
     #menu .go button { border: 1.5px solid #7dffb2; color: #7dffb2; border-radius: 10px; background: rgba(2,14,10,.75); padding: .75em 1.5em; letter-spacing: .12em; }
     #menu .go button.main { background: #ffd35c; border-color: #ffd35c; color: #1a1000; box-shadow: 0 0 34px rgba(255,200,70,.65); font-size: 1.2em; }
     #menu .go button.main:hover { color: #000; text-shadow: none; background: #ffe9a8; }
+    #menu .go button.climb { border-color: #ff5aa5; color: #ffd0e4; box-shadow: 0 0 24px -4px #ff5aa5; font-size: 1.2em; }
     #menu button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
     #menu p { margin: 1.6vh 0 0; font-size: 11px; font-weight: normal; opacity: .72; text-align: center; }
     #help { background: rgba(0,6,12,.88); overflow: auto; display: flex; padding: 3vh 3vw; box-sizing: border-box; }
@@ -219,8 +204,8 @@
       const pick = (what, cls, title) => `<div class="${cls}"><small>${title}</small><div class="pick"><button data-do="${what}-" aria-label="previous">◀</button><b data-show="${what}"></b><button data-do="${what}+" aria-label="next">▶</button></div></div>`;
       menu.innerHTML = `<div><h1>THE FIGHT</h1><h2>MONA LISA OVERDRIVE</h2></div>
         <div><div class="who">${pick("you", "side a", "YOU")}${pick("arena", "place", "ARENA")}${pick("them", "side b", "AGAINST")}</div>
-        <div class="go"><button data-do="train">TRAIN</button><button class="main" data-do="fight">FIGHT</button><button data-do="watch">WATCH</button></div>
-        <p>← → you &nbsp; ↑ ↓ against &nbsp; b arena &nbsp; u U outfits &nbsp; enter fight &nbsp; t train &nbsp; w watch &nbsp; h the moves &nbsp; n sound &nbsp; m music</p></div>`;
+        <div class="go"><button data-do="train">TRAIN</button><button data-do="watch">WATCH</button><button class="main" data-do="fight">FIGHT</button><button class="climb" data-do="ladder">LADDER</button><button data-do="scores">SCORES</button></div>
+        <p>← → you &nbsp; ↑ ↓ against &nbsp; b arena &nbsp; u U outfits &nbsp; enter fight &nbsp; l ladder &nbsp; c scores &nbsp; t train &nbsp; w watch &nbsp; h the moves &nbsp; n sound &nbsp; m music</p></div>`;
       menu.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { this.sounds.wake(); b.blur(); this.choose(b.dataset.do); } });
       const help = this.help_el = document.createElement("div");
       help.id = "help"; help.hidden = true;
@@ -247,6 +232,7 @@
       if (window.matchMedia && matchMedia("(pointer: coarse)").matches) start();
       else window.addEventListener("touchstart", start, { once: true, passive: true });
       this.overlay.addEventListener("pointerdown", () => { this.sounds.wake(); if (this.paused) this.paused = false; });
+      this.scores = new Board(this);
       this.show();
     }
     show() {
@@ -257,9 +243,11 @@
     }
     choose(what) {
       const f = this.fight, step = what.endsWith("-") ? -1 : 1;
+      this.sounds.cue(/[-+]$/.test(what) ? "move" : "start");
       if (what.startsWith("you")) f.change_art(0, step);
       else if (what.startsWith("them")) f.change_art(1, step);
       else if (what.startsWith("arena")) f.change_arena({ step });
+      else if (what === "scores") { this.scores.board(); return; }
       else { this.begin(what); return; }
       this.lag = [1, 1];
       this.save(); this.show();
@@ -270,13 +258,22 @@
       f.player = how === "watch" ? null : 0;
       f.chosen = true; f.wins = [0, 0]; f.round = 0;
       this.before = f.arena;
-      if (how === "train") f.train({ on: true });
+      if (how === "ladder") {
+        this.ladder = f.ladder = new Ladder(f);
+        this.scores.begin(this.ladder);
+        f.start_round();
+      } else if (how === "train") f.train({ on: true });
       else f.start_round();
       f.time_scale = 1; this.lag = [1, 1];
       this.show();
     }
-    leave() {
-      const f = this.fight;
+    leave(sure = false) {
+      const f = this.fight, l = this.ladder;
+      if (l) {
+        if (!sure && l.total > 0) { this.held.clear(); if (!this.scores.open) this.scores.end(l); return; }     // (what you have counts)
+        this.ladder = f.ladder = null;
+        f.arts = l.before.arts; f.outfits = l.before.outfits; f.change_arena({ to: l.before.arena });
+      }
       if (f.training) { f.training = null; f.change_arena({ to: this.before }); }
       f.player = null; f.wins = [0, 0]; f.round = 0;
       f.start_round(); f.time_scale = 1;
@@ -303,7 +300,7 @@
       if (this.help) { if (k === "Escape" || low === "h") this.show_help(false); return; }
       if (low === "h" || k === "?") { this.show_help(true); return; }
       if (this.menu) {
-        const what = { ArrowLeft: "you-", ArrowRight: "you+", ArrowUp: "them-", ArrowDown: "them+", b: "arena+", B: "arena-", Enter: "fight", " ": "fight", w: "watch", t: "train" }[k];
+        const what = { ArrowLeft: "you-", ArrowRight: "you+", ArrowUp: "them-", ArrowDown: "them+", b: "arena+", B: "arena-", Enter: "fight", " ": "fight", w: "watch", t: "train", l: "ladder", L: "ladder", c: "scores", C: "scores" }[k];
         if (what) this.choose(what);
         else if (low === "u") { f.dress_up(k === "u" ? 0 : 1); f.captions = []; this.show(); }
         return;
@@ -320,6 +317,7 @@
         f.command(name, { arrow });
         return;
       }
+      if (this.ladder && !["o", "u"].includes(low)) return;          // (the ladder chooses)
       if (low === "j" && !f.training) { f.join(); this.held.clear(); }
       else if (low === "r" && !f.training) { f.reset(); f.chosen = true; this.lag = [1, 1]; this.save(); }
       else if (low === "t") { if (f.training) this.leave(); else this.begin("train"); }
@@ -350,6 +348,12 @@
       else this.hold();
       const hp = f.fighters.map((m) => m.hp);
       for (let h = dt * RATE; h > 1e-6; h -= 0.5) f.advance(Math.min(0.5, h));
+      const l = this.ladder;
+      if (l) {
+        l.step(dt);
+        if (l.said) { this.say(l.said, 3); l.said = null; }
+        if (l.lost && f.over < 14 && !this.scores.open) this.scores.end(l);
+      }
       if (f.player != null && f.fighters[0].hp < hp[0] && f.round === (this.round ?? f.round)) this.hurt = Math.min(1, this.hurt + (hp[0] - f.fighters[0].hp) / 14);
       this.round = f.round;
       this.hurt = Math.max(0, this.hurt - dt * 2.2);
@@ -358,11 +362,12 @@
     frame(now) {
       const dt = this.last == null ? 0 : Math.min(0.1, (now - this.last) / 1000), f = this.fight;
       this.last = now; this.t += dt;
-      if (!this.paused && dt > 0) {
+      if (this.scores.open && !this.menu) this.sounds.hear([], { quiet: true, fight: f });        // (the fight waits)
+      else if (!this.paused && dt > 0) {
         this.step(dt);
         const noises = f.noises.splice(0);
         if (noises.some(([n]) => n === "thunder")) this.renderer.strike();
-        this.sounds.hear(noises, { slow: Math.min(1, (1 - f.time_scale) * 0.9), fighting: !this.menu, quiet: this.menu || f.over > 0, hot: f.fighters.some((m) => m.rushing || m.hp < 30) });
+        this.sounds.hear(noises, { slow: Math.min(1, (1 - f.time_scale) * 0.9), fighting: !this.menu, quiet: this.menu || f.over > 0, fight: f, hot: f.fighters.some((m) => m.rushing || m.hp < 30) });
       }
       this.picture(dt);
     }
@@ -373,7 +378,7 @@
       if (o.width !== Math.round(w * r) || o.height !== Math.round(h * r)) { o.width = Math.round(w * r); o.height = Math.round(h * r); }
       this.ctx.setTransform(r, 0, 0, r, 0, 0);
       hud(this.ctx, this, w, h);
-      this.pad.hidden = !this.touch || this.menu;
+      this.pad.hidden = !this.touch || this.menu || this.scores.open;
       if (this.combo) this.combo.classList.toggle("hot", this.fight.fighters[0].focus >= 1);
     }
     // Less sharp, where it cannot keep up.
