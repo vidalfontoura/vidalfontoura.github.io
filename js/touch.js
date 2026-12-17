@@ -1,10 +1,12 @@
 "use strict";
-// Playing the chase on a phone: drag a thumb to steer, buttons for the rest, and a request to turn
+// Playing the chase on a phone: two arrows under the left thumb (or drag a thumb on the road, or tilt)
+// to steer, buttons for the rest under the right one, and a request to turn
 // the phone on its side. Nothing here shows or runs until there is a touch screen to use.
 (function () {
   // A finger on the road, turned into steering: every SIDE pixels across is one nudge (half a lane),
   // every UP pixels up or down a step of speed. The anchor follows, so a drag can go on and back.
   const SIDE = 26, UP = 46, TAP = 12, TAP_TIME = 350;
+  const HOLD = 0.16, GOES = 5.2;      // an arrow held longer than this (seconds) keeps going, so many lanes a second
   class Drag {
     constructor(x, y, t = 0) { this.x = this.x0 = x; this.y = this.y0 = y; this.t = t; this.used = false; }
     // The finger is at (x, y): the commands that makes.
@@ -54,6 +56,12 @@
     #touch button.hot { border-color: #ffd35c; color: #ffd35c; box-shadow: 0 0 14px rgba(255,211,92,.8); }
     #touch button[hidden] { display: none; }
     #touch .play { position: absolute; right: 10px; bottom: 10px; display: grid; grid-template-columns: repeat(4, 56px); grid-auto-rows: 52px; gap: 7px; }
+    #touch .arrows { position: absolute; left: 10px; bottom: 10px; display: flex; gap: 8px; pointer-events: auto; touch-action: none; padding: 14px 14px 0 0; }
+    #touch .arrows b { width: 80px; height: 88px; display: flex; align-items: center; justify-content: center; box-sizing: border-box; border: 1.5px solid rgba(125,255,178,.55); border-radius: 16px;
+      background: rgba(5,20,16,.4); color: #d6ffe6; }
+    #touch .arrows b::before { content: ""; border: 15px solid transparent; border-right: 23px solid currentColor; margin-left: -23px; }
+    #touch .arrows b + b::before { border-right-color: transparent; border-right-width: 15px; border-left: 23px solid currentColor; margin: 0 -23px 0 0; }
+    #touch .arrows b.down { background: rgba(125,255,178,.5); color: #001a0e; }
     #touch .menu { position: absolute; left: 12px; top: 54px; display: flex; gap: 6px; }
     #touch .menu button { width: 50px; height: 34px; font-size: 10px; border-radius: 9px; }
     #turn { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px; text-align: center;
@@ -106,6 +114,13 @@
         this.root.querySelector(".menu").append(t);
         if (kept("mlo.tilt") === "on") window.addEventListener("click", () => { if (!this.tilt) this.lean_in(true); }, { once: true });
       }
+      this.arrows = kept("mlo.arrows") !== "off"; this.held = null;      // held: { id, side, time, y } while a thumb is on the arrows
+      const a = document.createElement("button");
+      a.type = "button"; a.tabIndex = -1; a.textContent = "ARROWS"; a.dataset.name = "arrows";
+      a.addEventListener("pointerdown", (e) => { e.preventDefault(); this.arrows = !this.arrows; keep("mlo.arrows", this.arrows ? "on" : "off"); this.app.game.say(this.arrows ? "ARROWS TO STEER" : "DRAG TO STEER", { seconds: 1.5 }); });
+      this.buttons.arrows = a;
+      this.root.querySelector(".menu").append(a);
+      this.root.append(this.make_arrows());
       this.play = this.root.querySelector(".play");
       this.turn = document.createElement("div");
       this.turn.id = "turn";
@@ -181,7 +196,7 @@
       this.tilt = false; this.tilted = null;
       window.removeEventListener("deviceorientation", this.sense);
       keep("mlo.tilt", "off");
-      if (told) this.app.game.say("DRAG TO STEER", { seconds: 1.5 });
+      if (told) this.app.game.say(this.arrows ? "ARROWS TO STEER" : "DRAG TO STEER", { seconds: 1.5 });
     }
     // However it is held now is straight on (within reason).
     set_level() { if (this.tilted != null) this.level = Math.max(-12, Math.min(12, this.sensed)); }
@@ -194,6 +209,48 @@
       const v = swerve(this.tilted - this.level) * (g.dir < 0 ? -1 : 1);
       if (!v) return;
       const to = Math.max(g.x - 0.8, Math.min(g.x + 0.8, g.to_x + v * dt));       // (never far ahead of the bike: level it and it stops)
+      g.to_x = Math.max(g.half_w(), Math.min(MR.chase.LANES - g.half_w(), to));
+    }
+
+    // The two arrows are one thing to the thumb: it may slide from one to the other without lifting, and
+    // up or down for the speed. A tap goes half a lane across; held, the bike keeps going.
+    make_arrows() {
+      const box = document.createElement("div"), two = [document.createElement("b"), document.createElement("b")];
+      box.className = "arrows"; box.append(...two); this.pad = box; this.pads = two;
+      const side_of = (e) => { const r = box.getBoundingClientRect(), [x] = this.at(e), [m] = this.at({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }); return x < m ? -1 : 1; };
+      const take = (side) => { this.held.side = side; this.held.time = 0; this.app.game.command(side < 0 ? "left" : "right"); this.show_arrows(); };
+      box.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        if (this.app.paused) return;
+        this.held = { id: e.pointerId, side: 0, time: 0, y: this.at(e)[1] };
+        try { box.setPointerCapture(e.pointerId); } catch (err) { /* (already lifted) */ }
+        take(side_of(e));
+      });
+      box.addEventListener("pointermove", (e) => {
+        const h = this.held;
+        if (!h || h.id !== e.pointerId || this.app.paused) return;
+        const side = side_of(e), [, y] = this.at(e);
+        while (Math.abs(y - h.y) >= UP) { const d = Math.sign(y - h.y); this.app.game.command(d < 0 ? "faster" : "slower"); h.y += d * UP; }
+        if (side !== h.side) take(side);
+      });
+      for (const up of ["pointerup", "pointercancel"]) box.addEventListener(up, (e) => { if (this.held && this.held.id === e.pointerId) this.let_go(); });
+      return box;
+    }
+    show_arrows() { this.pads.forEach((b, i) => b.classList.toggle("down", !!this.held && this.held.side === (i ? 1 : -1))); }
+    let_go() {
+      const h = this.held, g = this.app.game;
+      this.held = null; this.show_arrows();
+      if (h && h.time > HOLD && g.state === "ride") g.to_x = Math.max(g.x - 0.3, Math.min(g.x + 0.3, g.to_x));      // (it stops where it is let go)
+    }
+    // Where a held arrow takes the bike, each frame.
+    hold(dt) {
+      const h = this.held, { app } = this, g = app.game;
+      if (!h) return;
+      if (this.pad.style.display === "none") { this.let_go(); return; }
+      if (app.paused || g.state !== "ride" || g.carried || g.turning > 0 || g.cross || g.lifting) return;
+      h.time += dt;
+      if (h.time <= HOLD) return;
+      const to = Math.max(g.x - 0.8, Math.min(g.x + 0.8, g.to_x + h.side * (g.dir < 0 ? -1 : 1) * GOES * dt));
       g.to_x = Math.max(g.half_w(), Math.min(MR.chase.LANES - g.half_w(), to));
     }
 
@@ -252,6 +309,7 @@
     update(dt = 0) {
       if (!this.on) return;
       this.steer(dt);
+      this.hold(dt);
       const { app, buttons: b } = this, g = app.game;
       const over = ["wipeout", "delivered"].includes(g.state);
       if (!over) this.ended = performance.now();
@@ -262,6 +320,7 @@
         if (label) el.textContent = label;
         el.classList.toggle("out", out); el.classList.toggle("hot", hot); el.hidden = hidden;
       };
+      this.pad.style.display = this.arrows && !this.tilt && g.state === "ride" && !g.carried && !app.paused ? "" : "none";
       this.play.style.display = g.state === "ride" && !g.carried && !app.paused ? "" : "none";
       for (const k of ["bomb", "oil", "emp"]) set(k, { label: `${k.toUpperCase()} ${g.ammo[k]}`, out: !g.ammo[k] });
       const boarded = g.jumpers.some((j) => j.state === "board");
@@ -271,6 +330,7 @@
       set("pause", { label: app.paused ? "GO ON" : "PAUSE", hot: app.paused });
       set("sound", { out: !app.sounds.on }); set("music", { out: !app.sounds.music });
       if (b.tilt) set("tilt", { hot: this.tilt, hidden: !(over || g.carried || g.state === "intro" || app.paused) });
+      set("arrows", { hot: this.arrows && !this.tilt, hidden: this.tilt || !(over || g.carried || g.state === "intro" || app.paused) });
       set("level", { hidden: !(over || g.carried || g.state === "intro") });
     }
   }

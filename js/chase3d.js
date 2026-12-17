@@ -70,7 +70,7 @@
     }
     // What a shiny surface reflects: the sunset sky above, the glowing grid below.
     vec3 env(vec3 r) {
-      if (u_day > 0.5) return daylight(r, 0.15);
+      if (u_day > 0.99) return daylight(r, 0.15);
       float e = r.y;
       vec3 sky = mix(u_fog * 1.5, vec3(0.03, 0.0, 0.07), smoothstep(0.0, 0.45, e));
       sky += vec3(0.9, 0.22, 0.55) * exp(-abs(e) * 12.0) * 0.55;
@@ -79,12 +79,13 @@
       vec2 f = abs(fract(q) - 0.5);
       float l = smoothstep(0.43, 0.49, max(f.x, f.y));
       vec3 ground = vec3(0.005, 0.02, 0.012) + vec3(0.1, 0.9, 0.45) * l * 0.35 * exp(e * 2.0);
-      return mix(ground, sky, smoothstep(-0.04, 0.04, e));
+      ground = mix(ground, sky, smoothstep(-0.04, 0.04, e));
+      return u_day > 0.01 ? mix(ground, daylight(r, 0.15), u_day) : ground;
     }
     // What the detailed models reflect: the glow along the horizon, the dark road, and lamps over the
     // road whose light slides along the bodywork as they go by. rough: how blurred.
     vec3 around(vec3 r, float rough) {
-      if (u_day > 0.5) return daylight(r, rough);
+      if (u_day > 0.99) return daylight(r, rough);
       float e = r.y;
       vec3 band = mix(vec3(0.62, 0.2, 0.5), vec3(0.16, 0.3, 0.34), u_deep);
       vec3 sky = mix(band * 0.55, mix(vec3(0.035, 0.025, 0.1), vec3(0.02, 0.03, 0.035), u_deep), smoothstep(0.0, 0.55 + 0.4 * rough, e));
@@ -97,7 +98,8 @@
       }
       vec3 road = mix(vec3(0.012, 0.02, 0.022), vec3(0.05, 0.05, 0.06), rough) + band * exp(e * 9.0) * 0.16;
       float soft = 0.03 + 0.4 * rough;
-      return mix(road, sky, smoothstep(-soft, soft, e));
+      road = mix(road, sky, smoothstep(-soft, soft, e));
+      return u_day > 0.01 ? mix(road, daylight(r, rough), u_day) : road;
     }
     // Paint under lacquer, metal, glass, and plain stuff (rubber, leather, plastic).
     vec3 made_of(vec3 n, vec3 V) {
@@ -110,7 +112,7 @@
       vec3 warm = vec3(1.0, 0.42, 0.45) * 0.55 * (1.0 - u_deep);
       vec3 light = cool * max(dot(n, u_light), 0.0) + warm * max(dot(n, u_sun), 0.0)
                  + mix(vec3(0.05, 0.09, 0.08), mix(vec3(0.24, 0.18, 0.3), vec3(0.2, 0.24, 0.25), u_deep), n.y * 0.5 + 0.5);
-      if (u_day > 0.5) light = vec3(0.95, 0.86, 0.7) * max(dot(n, u_light), 0.0) + mix(vec3(0.2, 0.27, 0.13), vec3(0.34, 0.46, 0.62), n.y * 0.5 + 0.5);
+      light = mix(light, vec3(0.95, 0.86, 0.7) * max(dot(n, u_light), 0.0) + mix(vec3(0.2, 0.27, 0.13), vec3(0.34, 0.46, 0.62), n.y * 0.5 + 0.5), u_day);
       // the lamp of the bike, on what is ahead of it
       vec3 d = v_pos - u_lamp; float far = length(d); d /= max(far, 1e-3);
       float beam = smoothstep(0.86, 0.985, dot(d, u_lampd)) * 1.5 * (1.0 - u_day) / (1.0 + 0.05 * far * far) * smoothstep(0.1, 0.6, far);
@@ -153,7 +155,7 @@
       c = v_col * (0.16 + 0.75 * diff) + (v_col + mix(vec3(0.1, 0.35, 0.2), vec3(0.08, 0.16, 0.3), u_deep)) * rim * 0.55 * (1.0 - v_mat * 0.6)
           + vec3(0.6, 0.8, 1.0) * spec * (0.5 + 2.5 * v_mat);
       c += v_col * max(-n.y, 0.0) * mix(vec3(0.05, 0.25, 0.12), vec3(0.06, 0.11, 0.2), u_deep);        // the grid's green glow from below
-      if (u_day > 0.5) c = v_col * (vec3(1.25, 1.13, 0.92) * diff + mix(vec3(0.26, 0.35, 0.17), vec3(0.45, 0.6, 0.82), n.y * 0.5 + 0.5));
+      c = mix(c, v_col * (vec3(1.25, 1.13, 0.92) * diff + mix(vec3(0.26, 0.35, 0.17), vec3(0.45, 0.6, 0.82), n.y * 0.5 + 0.5)), u_day);
       if (v_mat > 0.0) {                                           // gloss: paint, chrome, glass
         float fres = 0.04 + 0.96 * pow(facing, 5.0);
         c = mix(c, env(reflect(-V, n)) * (0.6 + 0.6 * v_mat), clamp(v_mat * (0.3 + 0.9 * fres), 0.0, 0.95));
@@ -161,7 +163,7 @@
       if (v_mat >= 2.0) c = made_of(n, V);
       c += v_emit * u_on;
       float f = 1.0 - exp(-dist * u_fogd);
-      if (u_day > 0.5) f *= 0.8;
+      f *= 1.0 - 0.2 * u_day;
       o = vec4(mix(c, u_fog, f * (length(v_emit) > 0.5 ? 0.45 : 1.0)), 1.0);
     }`;
 
@@ -220,9 +222,19 @@
     out vec3 v_pos; out vec2 v_grid; out float v_kind;
     void main() { v_pos = a_pos; v_grid = a_grid; v_kind = a_kind; gl_Position = u_vp * vec4(a_pos, 1.0); }`;
   const GROUND_FS = REGOLITH + `
-    uniform float u_moon; uniform float u_span;
+    uniform float u_time;
+    #define u_time_ u_time
+    uniform float u_moon; uniform float u_span; uniform vec2 u_panels;
+    // Hell's: cracked black rock with fire down in the cracks.
+    vec3 scorched(vec2 p, vec2 slope, float dist) {
+      slope += (vec2(mnoise(p * 1.7), mnoise(p * 1.7 + 40.0)) - 0.5) * 1.2;
+      vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
+      vec3 c = vec3(0.05, 0.03, 0.026) * (0.5 + 0.8 * mnoise(p * 2.3)) * (0.35 + 0.9 * max(dot(n, normalize(vec3(0.1, 0.35, 0.9))), 0.0)) + vec3(0.02, 0.005, 0.002);
+      float crack = abs(mnoise(p * 0.55 + 3.0) - 0.5) + 0.35 * abs(mnoise(p * 1.9) - 0.5), w = 0.035 + dist * 0.0006;
+      return c + vec3(1.7, 0.38, 0.05) * smoothstep(w, 0.0, crack) * (0.5 + 0.5 * sin(u_time_ * 0.8 + p.x * 0.4 + p.y * 0.3)) * exp(-dist * 0.012);
+    }
     uniform vec3 u_eye; uniform vec3 u_fog; uniform float u_fogd; uniform float u_lanes; uniform float u_oncoming;
-    uniform float u_time; uniform float u_bike; uniform float u_oncoming_b; uniform float u_oncoming_c;
+    uniform float u_bike; uniform float u_oncoming_b; uniform float u_oncoming_c;
     in vec3 v_pos; in vec2 v_grid; in float v_kind; out vec4 o;
     float line(float c, float period, float px) {
       float w = max(fwidth(c), 1e-5);
@@ -248,11 +260,34 @@
         float e = 0.3, h = moonh(v_grid);
         vec2 slope = vec2((moonh(v_grid + vec2(e, 0.0)) - h) / (e * 1.4), (moonh(v_grid + vec2(0.0, e)) - h) / (e * 0.9));
         bool mars = u_moon > 1.5;
-        if (u_moon > 2.5) c = meadow(v_grid * vec2(1.4, 0.9), slope, dist, u_time);
+        if (u_moon > 3.5) {                                        // Bosch's three panels, each with its own land
+          vec2 q = v_grid * vec2(1.4, 0.9);
+          float mid = smoothstep(-22.0, 22.0, along - u_panels.x), hot = smoothstep(-22.0, 22.0, along - u_panels.y + 8.0 * (mnoise(q * 0.3) - 0.5));
+          c = hot < 1.0 ? mix(meadow(q, slope, dist, 0.0) * mix(vec3(0.85, 0.95, 1.0), vec3(1.5, 1.12, 0.8), mid), mix(vec3(0.2, 0.31, 0.15), vec3(0.42, 0.36, 0.15), mid), 0.42) : vec3(0.0);
+          if (hot > 0.0) c = mix(c, scorched(q, slope, dist), hot);
+        } else if (u_moon > 2.5) c = meadow(v_grid * vec2(1.4, 0.9), slope, dist, u_time);
         else c = mars ? martian(v_grid * vec2(1.4, 0.9), slope, dist) : regolith(v_grid * vec2(1.4, 0.9), slope, dist);
         // the road's light on the dust beside it
         float side = across < 0.0 ? -across : across < u_span ? across - u_lanes : 99.0;
         if (u_moon < 2.5) c += c * (mars ? vec3(1.6, 0.9, 0.5) : vec3(1.3, 3.0, 5.1)) * exp(-side * 0.8);
+      } else if (u_moon > 3.5 && v_kind < 0.36) {
+        // Their road: pink stone slabs, then pale sand, then black glass over fire.
+        float mid = smoothstep(-22.0, 22.0, along - u_panels.x), hot = smoothstep(-22.0, 22.0, along - u_panels.y), near = exp(-dist * 0.05);
+        vec2 slab = vec2(across + 0.5 * step(0.5, fract(along * 0.25)), along * 0.5), j = abs(fract(slab) - 0.5);
+        c = mix(vec3(0.46, 0.31, 0.29), vec3(0.47, 0.4, 0.28), mid) * (0.85 + 0.2 * mh(floor(slab)) * near + 0.16 * mnoise(v_grid * vec2(9.0, 6.0)) * near);
+        c *= 1.0 - 0.3 * smoothstep(0.475, 0.49, max(j.x, j.y)) * near;
+        float crack = abs(mnoise(v_grid * vec2(0.9, 0.6) + 5.0) - 0.5) + 0.3 * abs(mnoise(v_grid * vec2(3.0, 2.0)) - 0.5);
+        vec3 glassy = vec3(0.016, 0.012, 0.014) * (0.7 + 0.6 * mnoise(v_grid * vec2(3.0, 2.0))) + vec3(0.75, 0.16, 0.02) * smoothstep(0.03 + dist * 0.0005, 0.0, crack) * exp(-dist * 0.025);
+        c = mix(c, glassy, hot);
+        float in_ = across < u_lanes * 0.5 ? across + 0.3 : u_lanes + 0.3 - across, dash = step(0.5, fract(along / 2.6));
+        if (in_ < 0.34) c = mix(mix(vec3(0.16, 0.34, 0.62), vec3(0.85, 0.3, 0.36), mid) * (0.8 + 0.3 * step(0.5, fract(along / 1.4))), vec3(2.3, 0.55, 0.08) * (0.7 + 0.3 * sin(along * 1.7 + u_time * 5.0)), hot);
+        for (int i = 1; i < 8; i++) {
+          float x = float(i);
+          if (x >= u_lanes) break;
+          float l = smoothstep(0.04, 0.025, abs(across - x));
+          bool two = abs(x - (v_kind > 0.15 ? u_oncoming_b : v_kind > 0.05 ? u_oncoming_c : u_oncoming)) < 0.01;
+          c = mix(c, two ? mix(vec3(0.75, 0.42, 0.02), vec3(2.0, 1.1, 0.2), hot) : mix(vec3(0.95, 0.93, 0.88), vec3(1.3, 0.75, 0.5), hot), l * (two ? 1.0 : dash * 0.9));
+        }
       } else if (u_moon > 2.5 && v_kind < 0.36) {
         // The ponies' road: smooth and pale in the sun, a rainbow along each edge.
         c = vec3(0.3, 0.29, 0.34) * (0.9 + 0.16 * mnoise(v_grid * vec2(9.0, 6.0)) * exp(-dist * 0.05) + 0.08 * mnoise(v_grid * 0.4));
@@ -850,9 +885,9 @@
       // (on the moon everything is drawn as the moon has it; in or out of it, a flash)
       const was = this.world;
       this.world = g.world_at ? g.world_at(g.y) : "earth";
-      const moon = this.world !== "earth", mars = this.world === "mars", ponies = this.world === "ponies", storm = mars ? g.storm || 0 : 0;      // (moon: not on Earth)
+      const moon = this.world !== "earth", mars = this.world === "mars", ponies = this.world === "ponies", bosch = this.world === "bosch", part = bosch ? g.bosch_part(g.y) : 0, day = ponies ? 1 : bosch ? 1 - Math.max(0, part - 1) : 0, storm = mars ? g.storm || 0 : 0;      // (moon: not on Earth)
       if (was != null && was !== this.world && this.moon_of === g) this.flash = Math.max(this.flash, 0.4);
-      this.moon = moon; this.moon_of = g;
+      this.moon = moon; this.moon_of = g; this.day = day;
 
       // The camera, eased after the bike.
       this.sync_legs(g);
@@ -958,8 +993,9 @@
       // Draw: sky, ground, solids, city wire, then the glows and dots on top (added light).
       const down = this.indoors ? 1 : 0;
       this.deep = this.deep == null || !(dt > 0) ? this.deep ?? down : this.deep + (down - this.deep) * (1 - Math.exp(-dt * 2.5));
-      const fog = ponies ? [0.28, 0.52, 0.82] : mars ? [0.15 + 0.07 * storm, 0.06 + 0.035 * storm, 0.032 + 0.014 * storm] : moon ? [0.003, 0.005, 0.011] : [0.16, 0.03, 0.17].map((c, i) => c + ([0.01, 0.035, 0.05][i] - c) * this.deep);
-      const fogd = ponies ? 0.0042 : mars ? 0.0075 + 0.042 * storm : moon ? 0.0065 : 0.0055 + 0.006 * this.deep;
+      const dusk = (a, b) => a + (b - a) * Math.max(0, part - 1);
+      const fog = bosch ? [dusk(0.5, 0.075), dusk(0.62, 0.02), dusk(0.62, 0.012)] : ponies ? [0.28, 0.52, 0.82] : mars ? [0.15 + 0.07 * storm, 0.06 + 0.035 * storm, 0.032 + 0.014 * storm] : moon ? [0.003, 0.005, 0.011] : [0.16, 0.03, 0.17].map((c, i) => c + ([0.01, 0.035, 0.05][i] - c) * this.deep);
+      const fogd = bosch ? dusk(0.0048, 0.0095) : ponies ? 0.0042 : mars ? 0.0075 + 0.042 * storm : moon ? 0.0065 : 0.0055 + 0.006 * this.deep;
       this.post.begin();
       gl.clearColor(0, 0, 0, 1);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -970,7 +1006,8 @@
 
       const sun = [0, 0.13, -1];                               // (fixed in the world: the north is the sunset)
       const draw_sky = (vp, eye) => {
-      if (ponies && this.draw_pony_sky) this.draw_pony_sky(vp, eye, fog, fogd, t);
+      if (bosch && this.draw_bosch_sky) this.draw_bosch_sky(vp, eye, fog, fogd, t, part);
+      else if (ponies && this.draw_pony_sky) this.draw_pony_sky(vp, eye, fog, fogd, t);
       else if (mars && this.draw_mars_sky) this.draw_mars_sky(vp, eye, fog, fogd, t, storm);
       else if (moon && this.draw_moon_sky) this.draw_moon_sky(vp, eye, fog, fogd, t);
       else {
@@ -988,7 +1025,8 @@
       draw_sky(vp, eye);
 
       gl.useProgram(this.ground.p);
-      gl.uniform1f(this.ground.u.u_moon, ponies ? 3 : mars ? 2 : moon ? 1 : 0); gl.uniform1f(this.ground.u.u_span, SPAN());
+      gl.uniform1f(this.ground.u.u_moon, bosch ? 4 : ponies ? 3 : mars ? 2 : moon ? 1 : 0); gl.uniform1f(this.ground.u.u_span, SPAN());
+      gl.uniform2fv(this.ground.u.u_panels, bosch ? g.bosch_ends() : [0, 0]);
       gl.uniformMatrix4fv(this.ground.u.u_vp, false, vp);
       gl.uniform3fv(this.ground.u.u_eye, eye);
       gl.uniform3fv(this.ground.u.u_fog, fog);
@@ -1022,8 +1060,8 @@
       gl.uniform1f(this.lit.u.u_fogd, fogd);
       gl.uniform3fv(this.lit.u.u_sun, norm(sun));
       const bf = this.bike_frame(g), same = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
-      gl.uniform3fv(this.lit.u.u_lamp, at(bf.F, 0, 0.5, 0.5)); gl.uniform3fv(this.lit.u.u_lampd, bf.F.f); gl.uniform1f(this.lit.u.u_deep, mars ? 0.4 : moon ? 1 : this.deep);
-      gl.uniform1f(this.lit.u.u_day, ponies ? 1 : 0);
+      gl.uniform3fv(this.lit.u.u_lamp, at(bf.F, 0, 0.5, 0.5)); gl.uniform3fv(this.lit.u.u_lampd, bf.F.f); gl.uniform1f(this.lit.u.u_deep, bosch ? 0 : mars ? 0.4 : moon ? 1 : this.deep);
+      gl.uniform1f(this.lit.u.u_day, day);
       const plain = () => { gl.uniformMatrix4fv(this.lit.u.u_m, false, same); gl.uniform1f(this.lit.u.u_on, 1); gl.uniform1f(this.lit.u.u_floor, -1e4); };
       plain();
       if (!skip.includes('solid')) { this.solid.draw(); this.draw_models(); plain(); }
@@ -1053,12 +1091,12 @@
       gl.uniform1i(this.dots.u.u_glyphs, 0);
       this.points.draw();
       gl.depthMask(true);
-      if (first && this.look_back) this.look_back(bf.F, draw_sky, { fogd, day: ponies ? 1 : 0, deep: mars ? 0.4 : moon ? 1 : this.deep });
+      if (first && this.look_back) this.look_back(bf.F, draw_sky, { fogd, day, deep: bosch ? 0 : mars ? 0.4 : moon ? 1 : this.deep });
 
       // A flash for each new big explosion.
       for (const b of g.blasts) if (!this.seen_blasts.has(b)) { this.seen_blasts.add(b); this.flash = Math.max(this.flash, 0.12 * b[3]); }
       if (!paused) this.flash = Math.max(0, this.flash - dt * 0.6);
-      this.post.end({ slow, day: ponies ? 1 : 0, time: t, flash: this.flash, hurt: g.hurt > 0 && g.state === "ride" ? Math.min(1, g.hurt) * 0.35 : 0 });
+      this.post.end({ slow, day, time: t, flash: this.flash, hurt: g.hurt > 0 && g.state === "ride" ? Math.min(1, g.hurt) * 0.35 : 0 });
       if (this.check_at && t > this.check_at) {
         this.check_at = null;
         const most = this.post.glowing();
@@ -1358,7 +1396,7 @@
             for (let k = 0; k < N; k++) {
               const a = (k / N) * Math.PI, b = ((k + 1) / N) * Math.PI;
               const p0 = at_arch(a, y, -0.03), p1 = at_arch(b, y, -0.03), q0 = at_arch(a, y + 0.25, -0.03), q1 = at_arch(b, y + 0.25, -0.03);
-              const ring = this.world === "ponies" ? [[1.3, 0.1, 0.12], [1.4, 0.6, 0.05], [1.3, 1.1, 0.1], [0.15, 1.0, 0.25], [0.1, 0.5, 1.4], [0.7, 0.2, 1.2]][((y / 6) % 6 + 6) % 6] : this.world === "mars" ? [2.2, 0.8, 0.25] : this.moon ? [0.5, 1.3, 2.2] : [1.6, 0.3, 2.2];
+              const ring = this.world === "bosch" ? (g.bosch_part(y) > 1.5 ? [2.4, 0.6, 0.1] : y % 12 ? [1.2, 0.4, 0.45] : [0.2, 0.5, 1.2]) : this.world === "ponies" ? [[1.3, 0.1, 0.12], [1.4, 0.6, 0.05], [1.3, 1.1, 0.1], [0.15, 1.0, 0.25], [0.1, 0.5, 1.4], [0.7, 0.2, 1.2]][((y / 6) % 6 + 6) % 6] : this.world === "mars" ? [2.2, 0.8, 0.25] : this.moon ? [0.5, 1.3, 2.2] : [1.6, 0.3, 2.2];
               B.tri(p0, p1, q1, ZERO, ring); B.tri(p0, q1, q0, ZERO, ring);
             }
           }
@@ -2183,10 +2221,11 @@
       ctx.strokeText(text, x, y);
       ctx.fillText(text, x, y);
     };
-    const pad = S;
+    const panel = g.world_at && g.world_at(g.y) === "bosch" ? C.BOSCH.parts[Math.round(g.bosch_part(g.y))].toLowerCase() : "";
+    const pad = S, key_of = (id, own) => (MR.controls ? MR.controls.name(id).toLowerCase() : own);
     // Top left: the stage and how far to the exit.
-    if (touch) glow(`${g.spec.name.toUpperCase()}  ${g.stage + 1}/${STAGES.length}  ${g.road ? "bridge" : g.under_at(g.y) ? "subway" : { moon: "moon", mars: "mars", ponies: "meadow" }[g.world_at(g.y)] || "highway"}`, pad, pad, "#7dffb2");
-    else glow(`MONA LISA OVERDRIVE · ${g.spec.name.toUpperCase()}   stage ${g.stage + 1}/${STAGES.length}   ${g.difficulty} (l)   ${g.road ? "on the bridge" : g.under_at(g.y) ? "underground" : { moon: "lunar highway", mars: "red highway", ponies: "rainbow road" }[g.world_at(g.y)] || "highway"}`, pad, pad, "#7dffb2");
+    if (touch) glow(`${g.spec.name.toUpperCase()}  ${g.stage + 1}/${STAGES.length}  ${g.road ? "bridge" : g.under_at(g.y) ? "subway" : { moon: "moon", mars: "mars", ponies: "meadow", bosch: panel }[g.world_at(g.y)] || "highway"}`, pad, pad, "#7dffb2");
+    else glow(`MONA LISA OVERDRIVE · ${g.spec.name.toUpperCase()}   stage ${g.stage + 1}/${STAGES.length}   ${g.difficulty} (${key_of("level", "l")})   ${g.road ? "on the bridge" : g.under_at(g.y) ? "underground" : { moon: "lunar highway", mars: "red highway", ponies: "rainbow road", bosch: panel }[g.world_at(g.y)] || "highway"}`, pad, pad, "#7dffb2");
     const leap = (g.vehicles || []).find((v) => v.kind === "leap" && !v.passed && (v.y - g.y) * (g.dir || 1) > 0 && (v.y - g.y) * (g.dir || 1) < 45);
     const liftr = (g.vehicles || []).find((v) => v.kind === "lift" && !v.passed && (v.y - g.y) * (g.dir || 1) > 0 && (v.y - g.y) * (g.dir || 1) < 50);
     if (liftr && g.state === "ride" && !g.lifting) {
@@ -2256,7 +2295,7 @@
       glow("⚠ WRONG WAY  ×2 ⚠", w / 2, pad + S * 2.6, "#ff3b3b", "center", 22);
     }
     // The keys, along the bottom.
-    const keys = ("← → lanes   ↑ ↓ speed   ramps: hit them straight   z x kick   space slow motion   f fire (in slow motion)   " +
+    const keys = MR.controls ? MR.controls.line({ sound, alone: ALONE }) : ("← → lanes   ↑ ↓ speed   ramps: hit them straight   z x kick   space slow motion   f fire (in slow motion)   " +
          "b bomb   o oil   e EMP   u turn round   v view   l difficulty   n sound" + (sound ? " (on)" : "") + "   m music   p pause" + (ALONE ? "" : "   q the fight"));
     ctx.font = `${Math.round(S * 0.8)}px Menlo, Monaco, Consolas, monospace`;
     const wide = ctx.measureText(keys).width, room = w - S * 2;
@@ -2268,14 +2307,14 @@
       if (g.stage === 0) lines.push(["M O N A   L I S A   O V E R D R I V E", 1.9]);
       lines.push([`STAGE ${g.stage + 1}: ${g.spec.name.toUpperCase()}`, 1.3]);
       lines.push([g.spec.blurb, 1]);
-      if (g.stage === 0) lines.push([`difficulty: ${g.difficulty.toUpperCase()}` + (touch ? "" : "   (l changes it)"), 0.9]);
-      if (touch && g.stage === 0) lines.push([(touch === "tilt" ? "tilt: steer" : "drag sideways: steer") + "    drag up, down: speed", 1]);
+      if (g.stage === 0) lines.push([`difficulty: ${g.difficulty.toUpperCase()}` + (touch ? "" : `   (${key_of("level", "l")} changes it)`), 0.9]);
+      if (touch && g.stage === 0) lines.push([(touch === "tilt" ? "tilt: steer" : touch === "arrows" ? "⇠ ⇢: steer" : "drag sideways: steer") + "    drag up, down: speed", 1]);
     }
-    for (const [text] of g.messages) lines.push([touch ? MR.touch.words(text) : text, 1.15]);
-    const again = touch ? "tap: ride again" : "r: ride again" + (ALONE ? "" : "    q: the fight");
+    for (const [text] of g.messages) lines.push([touch ? MR.touch.words(text) : MR.controls ? MR.controls.words(text) : text, 1.15]);
+    const again = touch ? "tap: ride again" : `${key_of("restart", "r")}: ride again` + (ALONE ? "" : "    q: the fight");
     if (g.state === "wipeout") lines.push([`distance ${Math.trunc(g.y - (g.y0 || 0))} of ${g.spec.length}   score ${g.score}`, 1], [again, 1]);
     if (g.state === "delivered") lines.push([`score ${g.score}   near misses ${g.near_misses}   takedowns ${g.takedowns}`, 1], [again, 1]);
-    if (paused) lines.push([touch ? "PAUSED: TAP TO GO ON" : "PAUSED (p)", 1.2]);
+    if (paused) lines.push([touch ? "PAUSED: TAP TO GO ON" : `PAUSED (${key_of("pause", "p")})`, 1.2]);
     let y = h * 0.26;
     for (const [text, k] of lines.slice(-6)) {
       ctx.font = `bold ${Math.round(S * 1.3 * k)}px Menlo, Monaco, Consolas, monospace`;
@@ -2406,11 +2445,18 @@
       const w = this.overlay.clientWidth, h = this.overlay.clientHeight;
       if (this.overlay.width !== Math.round(w * r) || this.overlay.height !== Math.round(h * r)) { this.overlay.width = Math.round(w * r); this.overlay.height = Math.round(h * r); }
       this.ctx.setTransform(r, 0, 0, r, 0, 0);
-      hud(this.ctx, g, { touch: touch && this.touch.tilt ? "tilt" : touch, paused: this.paused, w, h, sound: this.sounds.on, project: (gg, x) => this.renderer.project(gg, x) });
+      hud(this.ctx, g, { touch: touch && this.touch.tilt ? "tilt" : touch && this.touch.arrows ? "arrows" : touch, paused: this.paused, w, h, sound: this.sounds.on, project: (gg, x) => this.renderer.project(gg, x) });
     }
 
     run() {
-      window.addEventListener("keydown", (e) => this.key(e));
+      // (the player's own keys, where the page has them: controls.js)
+      if (MR.controls) this.controls = MR.controls.page(this);
+      window.addEventListener("keydown", (e) => {
+        if (!MR.controls) return this.key(e);
+        const key = MR.controls.keys.translate(e.key);
+        if (key == null) { if (!e.ctrlKey && !e.metaKey && !e.altKey) e.preventDefault(); return; }
+        this.key({ key, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey, preventDefault: () => e.preventDefault() });
+      });
       if (!ALONE) this.sounds.find_track();
       window.addEventListener("dragover", (e) => e.preventDefault());
       window.addEventListener("drop", (e) => {                   // a music file dropped on the game

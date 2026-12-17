@@ -291,7 +291,7 @@
       gl.blitFramebuffer(0, 0, this.w, this.h, 0, 0, this.w, this.h, gl.COLOR_BUFFER_BIT, gl.LINEAR);
       let src = this.scene;
       this.levels.forEach(([a, b], i) => {
-        if (i === 0) this.pass(this.bright, a, src, (u) => gl.uniform1f(u.u_threshold, fx.day ? 1.35 : 0.7));
+        if (i === 0) this.pass(this.bright, a, src, (u) => gl.uniform1f(u.u_threshold, 0.7 + 0.65 * (fx.day || 0)));
         else this.pass(this.blur, a, src, (u) => gl.uniform2f(u.u_step, 0.5 / src.w, 0));
         this.pass(this.blur, b, a, (u) => gl.uniform2f(u.u_step, 1 / a.w, 0));
         this.pass(this.blur, a, b, (u) => gl.uniform2f(u.u_step, 0, 1 / a.h));

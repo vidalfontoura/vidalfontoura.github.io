@@ -62,6 +62,10 @@
       predator: [tail(bell(map(tone(1.0, 95, { f1: 70 }), (v, t) => v * (Math.sin(2 * Math.PI * 17 * t) > 0.1 ? 1 : 0.15))), { seconds: 0.9 }), 0.5, 7],      // a throaty clicking
       pounce: [mix([whoosh(rng, 0.5, 400, 2600), 0.9], [env(square(0.4, 160, { f1: 420 }), { attack: 0.02, decay: 0.3 }), 0.25]), 0.5, 7],
       storm: [bell(map(lowpass(noise(3.0, rng), 900, { cut1: 420 }), (v, t) => v * (0.7 + 0.3 * Math.sin(2 * Math.PI * 1.3 * t)))), 0.4, 5],
+      bubble: [tail(mix([tone(0.5, 300, { f1: 1250 }), 0.5], [partials(0.7, 988, [1, 1.5, 2], 0.5), 0.5, 0.25]), { seconds: 0.8 }), 0.4, 6],
+      ears: [tail(bell(mix([metal(0.8), 0.5], [whoosh(rng, 0.8, 900, 5200), 0.8])), { seconds: 0.5 }), 0.34, 5],      // a knife being drawn
+      choir: [tail(bell(mix(...[262, 330, 392, 523].map((f) => [map(tone(2.2, f), (v, t) => v * (0.8 + 0.2 * Math.sin(2 * Math.PI * 5 * t + f))), 0.4]))), { seconds: 1.2 }), 0.45, 8],
+      hell: [tail(mix([boom(2.0, 80, 24, 0.8), 1.0], ...[65, 92.5, 110].map((f) => [bell(tone(2.2, f, { f1: f * 0.94 })), 0.5])), { seconds: 1.4 }), 0.8, 9],
       meteor: [bell(mix([tone(1.7, 1250, { f1: 260 }), 0.35], [whoosh(rng, 1.7, 2400, 260), 0.8])), 0.28, 4],
       ghosts: [tail(mix([swell(old.shimmer), 0.8], [bell(tone(1.2, 180, { f1: 95 })), 0.6]), { seconds: 0.8 }), 0.5, 6],
       rogue: [tail(mix(old.gong, [env(lowpass(square(1.8, 55, { f1: 41 }), 500), { attack: 0.05, hold: 0.7, decay: 0.8 }), 0.8]), { seconds: 1.0 }), 0.8, 8],
@@ -361,6 +365,7 @@
       const close = police && police[1] > 0.6;             // (right behind you it yelps)
       if (g.world_at(g.y) === "ponies") follow(this.siren, police, 0.05, 700 + 140 * Math.sign(Math.sin(g.t * 2 * Math.PI * 1.5)));      // (a toy siren)
       else if (g.world_at(g.y) === "mars") follow(this.siren, police, 0.07, 520 + 260 * Math.sin(g.t * 2 * Math.PI * (close ? 9 : 6)) * Math.sin(g.t * 2.3));      // (aliens chitter)
+      else if (g.world_at(g.y) === "bosch") follow(this.siren, police, 0.06, 900 + 420 * Math.abs(Math.sin(g.t * 2 * Math.PI * (close ? 3.4 : 1.7))) ** 3);      // (birds caw)
       else follow(this.siren, police, 0.11, 880 + 330 * Math.sin(g.t * 2 * Math.PI * (close ? 2.6 : 0.5)));
       let train = null;                                    // (a train rumbles all along its length)
       for (const v of g.vehicles) if (v.kind === "train") {

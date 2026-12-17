@@ -121,6 +121,7 @@
       egg(B, s * 0.19 * w, 0.54, 0, 0.075 * w ** 0.6, hunter ? PLATE : skin, 0.95, 12);
       for (let i = 0; i < 4; i++) limb(B, [[s * 0.02, 0.27 + i * 0.065, 0.115, 0.012], [s * 0.09 * w, 0.3 + i * 0.065, 0.1, 0.014], [s * 0.145 * w, 0.33 + i * 0.06, 0.02, 0.008]], dark, { N: 4, M: 6 });     // ribs
     }
+    if (KINDRED[name].tame) return;
     for (let i = 0; i < 7; i++) {                                                         // its spine: spikes, lights between them
       const y = 0.06 + i * 0.085, z = -0.09 - 0.035 * Math.sin(i / 6 * Math.PI);
       if (!hunter) limb(B, [[0, y, z, 0.022, 0.03], [0, y + 0.04, z - 0.07, 0.006]], dark, { N: 2, M: 6 });
@@ -134,6 +135,7 @@
   }
   function head(B, name) {
     const { skin, dark, spots } = KINDRED[name];
+    if (KINDRED[name].head) return KINDRED[name].head(B);
     if (name === "predator") {
       egg(B, 0, 0.09, 0, 0.125, skin, 1.15, 16);                                             // a smooth mask with a ridge, two lit slits
       hull(B, [{ z: 0.0, y: 0.08, h: 0.27, w: 0.24 }, { z: 0.09, y: 0.07, h: 0.24, w: 0.21 }, { z: 0.15, y: 0.045, h: 0.14, w: 0.11 }], PLATE, { N: 8, M: 18 });
@@ -200,7 +202,7 @@
       put(i, { o: p, u, f, r: cross3(f, u) });
     });
   }
-  X.colony.two_bones = two_bones;
+  X.colony.two_bones = two_bones; X.colony.KINDRED = KINDRED;
   // One of them, at F, running: step how far its stride is along (1: a left and a right), down when it is dead.
   const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];

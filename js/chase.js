@@ -157,6 +157,9 @@
     { name: "Ponyland", world: "ponies", bends: 1.0, length: 1300, traffic: 9, police: 3, federal: 1, rogue: true, every: 6.0,
       oncoming: 1, trucks: 0.2, obstacles: [48, 78], walls: true, blurb: "Ponies! Ride under a rainbow to get a heart back.",
       rainbows: 260 },
+    { name: "The Garden of Delights", world: "bosch", bends: 1.0, length: 1500, traffic: 8, police: 3, federal: 1, rogue: true, every: 6.5,
+      oncoming: 1, trucks: 0.15, obstacles: [54, 86], walls: true, blurb: "Paradise first, then the garden, then hell. Bubbles carry you; mind the knife!",
+      bubbles: [5.0, 9.0], ears: [4.5, 8.0] },
   ];
 
   // Other worlds: through a portal across the road, which opens as the bike gets near; jumps last longer
@@ -166,6 +169,9 @@
   // Mars's predators: one at a time, from the front, all but unseen until they are near (seen); they follow
   // the bike across the road until they leap (locks: from how far), and then no more.
   const PREDATOR = { speed: [8, 10], from: 78, seen: 32, locks: 13 };
+  // Bosch's painting, its three panels one after the other along the stage: in the first two there are bubbles
+  // that carry the bike (floats: its seconds in the air), in hell a pair of ears with a knife that sweeps the road.
+  const BOSCH = { parts: ["PARADISE", "THE GARDEN", "HELL"], blend: 22, floats: 1.7, bubble: [0.75, 0.8], ears: [0.75, 0.7] };
   const world_of = (stage) => STAGES[stage].world || "earth";
 
   const isHunter = (k) => HUNTERS.includes(k);
@@ -239,6 +245,7 @@
              meteors: spec.meteors && spec.meteors.map((s) => s * d.every),
              devils: spec.devils && spec.devils.map((s) => s * d.every),
              predators: spec.predators && spec.predators.map((s) => s * d.every),
+             ears: spec.ears && spec.ears.map((s) => s * d.every),
              trains: spec.trains && { ...spec.trains, gap: spec.trains.gap.map((o) => o * d.obstacles), most: level === "easy" ? 2 : spec.trains.most } };
   }
 
@@ -314,6 +321,7 @@
       this.meteors = []; this.next_meteor = 5.0; this.portal_seen = false;      // meteors on their way down: { x, y, t: seconds left }
       this.devils = []; this.next_devil = 4.0; this.next_predator = 8.0;        // dust devils: { x, y, t, from: its own beginning }
       this.rainbows = []; this.next_rainbow = null; this.next_neigh = 2;      // where the rainbows stand: { y, past }
+      this.bubbles = []; this.next_bubble = 5.0; this.ears = []; this.next_ears = 2.0; this.floating = false; this.part = 0;      // Bosch's: { x, y, t, from }
       this.storm = 0; this.storm_for = 0; this.next_storm = 9.0;      // how thick the sand is in the air: 0 .. 1
       // tunnels along the road: [where one starts, where it ends]
       this.tunnels = [];
@@ -324,6 +332,10 @@
         y += len + trng.uniform(260, 430);
       }
       this.tunnels = this.tunnels.filter(([a, b]) => !this.unders.some((u) => b > u.a - 70 && a < u.b + 70) && !this.portals.some((p) => b > p.y - 70 && a < p.y + 110));
+      // (nor where one of Bosch's panels ends: there is something to see)
+      const gates = [];
+      for (let s = stage || 0, y = 0; s < STAGES.length; y += STAGES[s++].length) if (STAGES[s].world === "bosch") gates.push(y + STAGES[s].length / 3, y + STAGES[s].length * 2 / 3);
+      this.tunnels = this.tunnels.filter(([a, b]) => !gates.some((y) => b > y - 60 && a < y + 25));
       this.inside = false;
       this.stage_banner = 0;      // seconds the next stage's title still shows (riding on into it)
       this.off_at = null;         // when it rode off the carrier
@@ -737,6 +749,7 @@
       this.meteors_step(world);
       this.mars_step(world);
       this.ponies_step(world);
+      this.bosch_step(world);
       const portal = this.portal_ahead();
       if (portal != null && portal < MOON.opens && !this.portal_seen) {
         this.portal_seen = true;
@@ -1300,7 +1313,8 @@
     world_from(y) { let a = -1e9; for (const p of this.portals) if (y >= p.y) a = p.y; return a; }
     // (Mars has aliens for police)
     name_of(kind) { return (({ mars: { police: "ALIEN", federal: "ALIEN BRUTE" },
-                                ponies: { police: "PONY POLICE", federal: "DARK UNICORN", rogue: "THE WHITE UNICORN" } })[this.world_at(this.y)] || {})[kind] || HUNTER[kind].name; }
+                                ponies: { police: "PONY POLICE", federal: "DARK UNICORN", rogue: "THE WHITE UNICORN" },
+                                bosch: { police: "BIRD GUARD", federal: "THE HARE", rogue: "THE TREE MAN" } })[this.world_at(this.y)] || {})[kind] || HUNTER[kind].name; }
     // How much longer a jump of so many seconds lasts here (not in the glass tunnels: there is a roof).
     low_gravity(air) {
       const more = { moon: MOON.jump, mars: MARS.jump }[this.world_at(this.y)] || 1, lands = this.y + this.dir * this.speed * air * more;
@@ -1353,6 +1367,62 @@
       this.next_neigh = this.rng.uniform(3, 7);
       const near = this.vehicles.find((v) => Math.abs(v.y - this.y) < 14 && !v.obstacle && (v.kind === "car" || isHunter(v.kind)));
       if (near) this.events.push(["whistle", near.x, "neigh"]);
+    }
+    // Where in the painting y is: 0 paradise, 1 the garden, 2 hell, and in between where one becomes the next.
+    bosch_ends() { return [this.y0 + this.spec.length / 3, this.y0 + this.spec.length * 2 / 3]; }
+    bosch_part(y) {
+      if (this.spec.world !== "bosch") return 0;
+      const s = (at) => { const t = Math.max(0, Math.min(1, (y - at) / BOSCH.blend / 2 + 0.5)); return t * t * (3 - 2 * t); };
+      const [a, b] = this.bosch_ends();
+      return s(a) + s(b);
+    }
+    bosch_step(dt) {
+      const here = this.spec.world === "bosch" && this.world_at(this.y) === "bosch", r = this.rng;
+      if (this.air <= 0) this.floating = false;
+      if (!here) { this.bubbles = []; this.ears = []; return; }
+      const part = Math.round(this.bosch_part(this.y));
+      if (part > this.part) {
+        this.part = part;
+        this.events.push(["gong", this.x, part === 2 ? "hell" : "choir"]);
+        this.say(part === 2 ? "HELL!" : "THE GARDEN OF EARTHLY DELIGHTS", { seconds: 2.2 });
+      }
+      const free = this.air <= 0 && !this.top && !this.cross && !this.lifting && this.turning <= 0 && this.state === "ride";
+      const meets = (o, [w, l]) => Math.abs(o.x - this.x) < w && Math.abs(o.y - this.y) < l;
+      for (const o of this.bubbles) {
+        o.t += dt; o.x = o.x0 + 0.35 * Math.sin(o.from + o.t * 1.1);
+        if (!free || this.floating || !meets(o, BOSCH.bubble)) continue;
+        o.y = -1e9; this.floating = true;
+        this.air = this.air_full = BOSCH.floats; this.air_base = 0; this.air_hop = null;
+        this.earn(300); this.gain("jump");
+        this.events.push(["jump", this.x, "bubble"]);
+        this.say("INTO THE BUBBLE! +300");
+      }
+      for (const o of this.ears) {
+        o.t += dt; o.x = LANES / 2 + 2.2 * Math.sin(o.from + o.t * 0.8); o.way = Math.cos(o.from + o.t * 0.8);
+        if (!free || this.hurt > 0 || !meets(o, BOSCH.ears)) continue;
+        this.crash(null); this.events.push(["hit", o.x, "ears"]);
+      }
+      this.bubbles = this.bubbles.filter((o) => Math.abs(o.y - this.y) < 110); this.ears = this.ears.filter((o) => Math.abs(o.y - this.y) < 110);
+      if (this.dir < 0 || this.cross) return;
+      const [, hell] = this.bosch_ends();
+      this.next_bubble -= dt;
+      if (this.next_bubble <= 0) {
+        const y = this.y + r.uniform(48, 62);
+        if (this.in_tunnel(y, 14) || y > hell) this.next_bubble = 1;
+        else {
+          this.next_bubble = r.uniform(...this.spec.bubbles);
+          const x0 = r.randrange(LANES) + 0.5;
+          this.bubbles.push({ x: x0, x0: Math.max(0.9, Math.min(LANES - 0.9, x0)), y, t: 0, from: r.uniform(0, 2 * Math.PI) });
+        }
+      }
+      if (part < 2) return;
+      this.next_ears -= dt;
+      if (this.next_ears > 0) return;
+      const y = this.y + r.uniform(52, 72);
+      if (this.in_tunnel(y, 12)) { this.next_ears = 1; return; }
+      this.next_ears = r.uniform(...this.spec.ears);
+      this.ears.push({ x: LANES / 2, y, t: 0, from: r.uniform(0, 2 * Math.PI), way: 1 });
+      this.events.push(["whistle", this.x, "ears"]);
     }
     // Sandstorms come and go; dust devils wander across the road, and throw the bike if it meets one.
     mars_step(dt) {
@@ -1537,6 +1607,7 @@
         this.messages = this.messages.filter(([t]) => !t.includes("PORTAL"));
         this.next_meteor = 5.0; this.next_devil = 4.0; this.next_storm = 9.0; this.next_predator = 8.0;
         this.meteors = []; this.next_rainbow = null;
+        this.bubbles = []; this.next_bubble = 5.0; this.ears = []; this.next_ears = 2.0; this.part = 0;
         this.events.push(["shimmer", this.x, "through"]);
       }
       this.earn(1000);
@@ -1874,7 +1945,7 @@
         }
       } else {
         h.state = "back"; h.timer = 1.3; h.vx = away * 1.6; h.aiming = 0; h.rounds = 0;
-        if (near) { this.earn(200); this.say(o.kind === "train" ? "THEY HIT A TRAIN!" : this.world_at(this.y) === "ponies" ? "THEY HIT A PONY!" : "THEY HIT A CAR!"); }
+        if (near) { this.earn(200); this.say(o.kind === "train" ? "THEY HIT A TRAIN!" : this.world_at(this.y) === "ponies" ? "THEY HIT A PONY!" : this.world_at(this.y) === "bosch" ? "THEY HIT A CREATURE!" : "THEY HIT A CAR!"); }
       }
     }
 
@@ -1923,7 +1994,7 @@
     return ["steel", "gold", "green", "purple", "brown", "indigo", "red"][Math.trunc(Math.abs(v.x * 7 + v.speed * 3)) % 7];
   }
 
-  MR.chase = { MOON, MARS, PREDATOR, world_of, TRAIN, OVERPASS, BIG, GAP, LEAP, GHOST, isChaser, TURN_TIME, TURN_SLOW, JUMPER, ROOF, j_hit, DIFFICULTY, DIFFICULTIES, harden, ROAD, COURSE_STEP, course, LANES, SPEED_MIN, SPEED_MAX, SPEED_START, SPEED_STEP, ACCEL, STEER, NUDGE, HEALTH, FORGIVE, FOCUS_TIME,
+  MR.chase = { MOON, BOSCH, MARS, PREDATOR, world_of, TRAIN, OVERPASS, BIG, GAP, LEAP, GHOST, isChaser, TURN_TIME, TURN_SLOW, JUMPER, ROOF, j_hit, DIFFICULTY, DIFFICULTIES, harden, ROAD, COURSE_STEP, course, LANES, SPEED_MIN, SPEED_MAX, SPEED_START, SPEED_STEP, ACCEL, STEER, NUDGE, HEALTH, FORGIVE, FOCUS_TIME,
                GAINS, SHOT_COST, SHOT_SPEED, SHOT_RANGE, SLOW, NEAR, KICK_REACH, KICK_COOLDOWN, INVULNERABLE, KMH,
                RAMP_ANGLE, RAMP_MIDDLE, AIR, BLAST, AMMO, AMMO_MAX, CRATE, BOMB_FUSE, BOMB_ARM, OIL_TIME, EMP_REACH,
                EMP_STUN, DRIFT, SIZES, CARRIER_WAIT, OBSTACLES, PICKUPS, MINE, GUNS, LANE_LONG, HUNTERS, HUNTER,

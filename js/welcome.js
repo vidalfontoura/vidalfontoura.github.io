@@ -17,7 +17,7 @@
     #rival.won { color: #7dffb2; }
     #hint { left: 50%; bottom: 64px; transform: translateX(-50%); padding: .7em 1.2em; border: 2px solid #ffd35c; border-radius: 12px; background: rgba(10,8,0,.78); color: #fff; font-size: 17px; line-height: 1.4; text-align: center; }
     .by-touch #rival { top: 8px; font-size: 11px; }
-    .by-touch #hint { left: 14px; bottom: 14px; transform: none; font-size: 14px; max-width: 42%; text-align: left; }`;
+    .by-touch #hint { left: 14px; bottom: 126px; transform: none; font-size: 14px; max-width: 42%; text-align: left; }`;
   document.head.append(style);
 
   // --- a friend's score -------------------------------------------------------------
@@ -38,14 +38,15 @@
     if (name === "left" || name === "right") steered++;
     return command.call(this, name);
   };
+  const key = (id, own) => (MR.controls ? MR.controls.name(id) : own);
   const near = (g, f, d) => g.vehicles.some((v) => f(v) && !v.passed && !v.wrecked && v.y - v.h / 2 - g.y > 2 && v.y - v.h / 2 - g.y < d);
   const HINTS = [
-    { name: "steer", when: () => true, done: () => steered >= 3 || (app.touch && app.touch.tilt),
-      text: () => (touch() ? "DRAG YOUR THUMB SIDEWAYS TO STEER" : "←  →  TO STEER") },
+    { name: "steer", when: () => true, done: () => steered >= 3 || (app.touch && app.touch.held) || (app.touch && app.touch.tilt),
+      text: () => (touch() ? (app.touch.arrows ? "HOLD ◀ OR ▶ TO STEER,\nSLIDE UP OR DOWN FOR SPEED" : "DRAG YOUR THUMB SIDEWAYS TO STEER") : `${key("left", "←")}  ${key("right", "→")}  TO STEER`) },
     { name: "ramp", when: (g) => g.dir > 0 && near(g, (v) => v.ramp || ["lift", "leap", "ramp"].includes(v.kind), 34), done: () => flown,
       text: () => "A GLOWING RAMP AHEAD:\nRIDE STRAIGHT UP IT!" },
     { name: "slow", when: (g) => g.focus > 0.15 && g.vehicles.some((v) => MR.chase.HUNTERS.includes(v.kind) && !v.wrecked && Math.abs(v.y - g.y) < 12), done: () => slowed,
-      text: () => (touch() ? "CHASED? TAP SLOW,\nTHEN FIRE" : "CHASED? SPACE FOR SLOW MOTION,\nTHEN F TO FIRE") },
+      text: () => (touch() ? "CHASED? TAP SLOW,\nTHEN FIRE" : `CHASED? ${key("focus", "SPACE")} FOR SLOW MOTION,\nTHEN ${key("fire", "F")} TO FIRE`) },
   ];
   const LONG = 6;                           // seconds a hint stays, at most
   const left = kept("mlo.helped") || kept("mlo.initials") || app.rides >= 3 ? [] : HINTS.slice();

@@ -72,7 +72,7 @@
     }
     this.dot(at(F, 0, 0.6, -0.52), [2.2, 0.1, 0.05], 0.2, 0.55);
     const road = frame(add(F.o, [0, 0.012 - h, 0]), F.f);
-    this.glow_quad(at(road, 0, 0, L / 2 + 2.8), road, 1.2, 5.0, [0.8, 0.85, 0.7], this.world === "ponies" ? 0 : 0.09);
+    this.glow_quad(at(road, 0, 0, L / 2 + 2.8), road, 1.2, 5.0, [0.8, 0.85, 0.7], 0.09 * (1 - (this.day || 0)));
     if (Math.abs(s) > 0.8 && g.air <= 0 && !g.top && g.state === "ride" && !g.carried)                // the knee's slider touches down
       for (let i = 0; i < 5; i++) { const a = (t * 6 + i / 5) % 1; this.dot(at(F, s * (0.33 + 0.05 * Math.sin(i * 9)), 0.06 + 0.12 * a * (1 - a) * 4 - 0.1, 0.05 - a * 0.8), [3, 1.7, 0.5], 0.09, 1 - a); }
   };
@@ -232,7 +232,7 @@
       for (let i = 0; i < SHAPE.length; i++) for (const q of [[0, 0], SHAPE[i], SHAPE[(i + 1) % SHAPE.length]]) this.panes.vertex(...p(q));
     }
     const road = frame(add(F.o, [0, 0.012 - h, 0]), F.f);
-    if (this.world !== "ponies") this.glow_quad(at(road, 0, 0, L / 2 + 3.5), road, 1.6, 6.0, [0.8, 0.85, 0.7], 0.09);   // the lamp's beam
+    if (!(this.day > 0.9)) this.glow_quad(at(road, 0, 0, L / 2 + 3.5), road, 1.6, 6.0, [0.8, 0.85, 0.7], 0.09);   // the lamp's beam
   };
 
   // --- the mirrors: the road behind, drawn small after each frame, seen in them the next one ----------------------

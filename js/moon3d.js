@@ -114,7 +114,20 @@
       float whirl = fbm(w * 2.2 + vec3(0.0, 0.0, r * 5.0 + u_time * 1.3));
       vec2 p = v_p + w.xy * (whirl - 0.5) * 0.16 * smoothstep(0.15, 0.9, r);
       vec3 view;
-      if (u_to > 2.5) {                                        // the ponies: a blue sky, green hills, a rainbow
+      if (u_to > 3.5) {                                        // Bosch: his three panels, side by side
+        float mx = p.x + 0.04 * sin(p.y * 6.0);
+        view = mix(vec3(0.66, 0.78, 0.72), vec3(0.14, 0.38, 0.68), smoothstep(-0.1, 0.8, p.y));
+        if (p.y < -0.12 + 0.05 * sin(p.x * 7.0)) view = mix(vec3(0.18, 0.4, 0.1), vec3(0.4, 0.5, 0.14), step(-0.3, mx)) * (0.7 + 0.6 * mnoise(p * 9.0));
+        float q = mx < -0.3 ? p.x + 0.55 : p.x;
+        float tower = min(max(abs(q) - 0.05 - 0.1 * max(0.0, 0.1 - p.y), abs(p.y - 0.1) - 0.3), length(vec2(q, p.y - 0.12)) - 0.13);
+        if (tower < 0.0) view = (mx < -0.3 ? vec3(0.9, 0.36, 0.42) : vec3(0.16, 0.36, 0.68)) * (0.8 + 2.0 * q);
+        if (mx > 0.3) {
+          float fire = mnoise(vec2(p.x * 7.0, p.y * 5.0 - u_time * 1.4));
+          view = vec3(0.02, 0.006, 0.006) + vec3(1.9, 0.5, 0.07) * fire * fire * smoothstep(0.65, -0.3, p.y);
+          if (p.y < -0.1 + 0.22 * mh(vec2(floor(p.x * 16.0), 3.0))) view = vec3(0.012, 0.006, 0.006) + vec3(2.0, 0.6, 0.1) * step(0.75, mh(floor(p * 34.0)));
+        }
+        view = mix(view, vec3(0.45, 0.28, 0.08), smoothstep(0.018, 0.01, abs(abs(p.x) - 0.3)));
+      } else if (u_to > 2.5) {                                 // the ponies: a blue sky, green hills, a rainbow
         view = mix(vec3(0.42, 0.7, 1.0), vec3(0.04, 0.24, 0.9), smoothstep(-0.2, 0.7, p.y));
         view = mix(view, vec3(1.0), smoothstep(0.55, 0.7, mnoise(p * vec2(4.0, 8.0) + u_time * 0.1)) * 0.8);
         float b = (length(p - vec2(0.0, -0.35)) - 0.62) / 0.035;
@@ -338,12 +351,12 @@
     if (!g.portals) return;
     this.build_portal(g);
     if (!this.moon) return;
-    const start = g.world_from(g.y), PLAN = PLANS[this.world], mars = this.world === "mars", ponies = this.world === "ponies";
+    const start = g.world_from(g.y), PLAN_ = PLANS[this.world], bosch = this.world === "bosch", mars = this.world === "mars", ponies = this.world === "ponies";
     const [lo, hi] = this.range, B = this.B, road = g.road || 0, high = this.view === "above";
     this.r = 0;
     // the colony: plots of land either side (on the right, beyond the bridge)
     for (let k = Math.floor(lo / EVERY); k * EVERY < hi; k++) for (const side of [-1, 1]) {
-      const y = (k + (side > 0 ? 0.5 : 0)) * EVERY, n = (((k * 5 + (side > 0 ? 6 : 0)) % PLAN.length) + PLAN.length) % PLAN.length, name = PLAN[n];
+      const y = (k + (side > 0 ? 0.5 : 0)) * EVERY, PLAN = typeof PLAN_ === "function" ? PLAN_(g, y) : PLAN_, n = (((k * 5 + (side > 0 ? 6 : 0)) % PLAN.length) + PLAN.length) % PLAN.length, name = PLAN[n];
       if (g.portals.some((p) => Math.abs(y - p.y) < 14)) continue;
       const [, , , small, large] = KINDS.find((d) => d[0] === name), c = chance(k, side), size = small + (large - small) * c;
       const out = 1.2 + FOOT[name] * size / LANE_W + 4.5 * chance(k + 40, side) * (name === "tower" || name === "rocket" ? 1.4 : 1);
@@ -357,7 +370,7 @@
       this.stand(this.model("rock"), frame(p, [Math.sin(k), 0, Math.cos(k)]), { k: s, floor: p[1] - 1 });
     }
     for (let y = Math.floor(lo / 18) * 18; y < hi; y += 18) {                                      // lamps along the road, and their light on it
-      if (ponies || g.in_tunnel(y, 2)) continue;
+      if (ponies || bosch || g.in_tunnel(y, 2)) continue;
       const f = this.forward(g, y), p = this.P(g, -0.55, y, 0, 0), F = frame(p, f);
       if (!high) this.stand(this.model("post"), F, { floor: p[1] - 1 });
       this.dot(at(F, 0.85, 3.28, 0), [1.0, 1.25, 1.5], 1.3, 0.45);
@@ -379,10 +392,11 @@
     // dust thrown up behind the wheel, falling slowly
     if (g.air <= 0 && !g.top && g.state === "ride") for (let i = 0; i < 12; i++) {
       const a = (g.t * 1.3 + i / 12) % 1, w = chance(i, Math.floor(g.t * 1.3 + i / 12)) - 0.5;
-      this.dot(this.P(g, g.x + w * (0.15 + a * 0.5), g.y - g.dir * (0.5 + a * 3.4), 0.05 + Math.sin(a * Math.PI) * (0.25 + 0.3 * Math.abs(w))), ponies ? [0.2, 0.18, 0.14] : mars ? [0.75, 0.32, 0.12] : [0.5, 0.52, 0.58], 0.28 + a * 0.5, 0.16 * (1 - a));
+      this.dot(this.P(g, g.x + w * (0.15 + a * 0.5), g.y - g.dir * (0.5 + a * 3.4), 0.05 + Math.sin(a * Math.PI) * (0.25 + 0.3 * Math.abs(w))), ponies || bosch ? [0.2, 0.18, 0.14] : mars ? [0.75, 0.32, 0.12] : [0.5, 0.52, 0.58], 0.28 + a * 0.5, 0.16 * (1 - a));
     }
     if (mars && this.build_mars) this.build_mars(g);
     if (ponies && this.build_ponies) this.build_ponies(g);
+    if (bosch && this.build_bosch) this.build_bosch(g);
     this.r = null;
   };
 
@@ -442,7 +456,7 @@
     gl.useProgram(this.gate.p);
     gl.uniformMatrix4fv(u.u_vp, false, vp);
     gl.uniform3fv(u.u_mid, mid); gl.uniform3fv(u.u_r, r); gl.uniform1f(u.u_size, size);
-    gl.uniform1f(u.u_time, t); gl.uniform1f(u.u_to, { earth: 0, moon: 1, mars: 2, ponies: 3 }[g.y >= gate.y ? gate.from : gate.to]);
+    gl.uniform1f(u.u_time, t); gl.uniform1f(u.u_to, { earth: 0, moon: 1, mars: 2, ponies: 3, bosch: 4 }[g.y >= gate.y ? gate.from : gate.to]);
     gl.bindVertexArray(this.skyquad);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.bindVertexArray(null);
