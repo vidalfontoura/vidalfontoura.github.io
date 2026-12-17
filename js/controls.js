@@ -65,7 +65,7 @@
   // The line of keys along the bottom of the picture.
   const line = ({ sound, alone }) => {
     const n = (id) => name(id).toLowerCase();
-    return `${n("left")} ${n("right")} lanes   ${n("faster")} ${n("slower")} speed   ramps: hit them straight   ${n("kick_left")} ${n("kick_right")} kick   ${n("focus")} slow motion   ${n("fire")} fire (in slow motion)   ` +
+    return `${n("left")} ${n("right")} lanes   ${n("faster")} ${n("slower")} speed   ramps: hit them straight   ${n("kick_left")} ${n("kick_right")} kick   ${n("focus")} slow motion   ${n("fire")} fire   ` +
       `${n("bomb")} bomb   ${n("oil")} oil   ${n("emp")} EMP   ${n("turn")} turn round   ${n("view")} view   ${n("level")} difficulty   ${n("sound")} sound${sound ? " (on)" : ""}   ${n("music")} music   ${n("pause")} pause${alone ? "" : "   q the fight"}`;
   };
 

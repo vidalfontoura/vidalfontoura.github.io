@@ -2310,7 +2310,7 @@
       glow("⚠ WRONG WAY  ×2 ⚠", w / 2, pad + S * 2.6, "#ff3b3b", "center", 22);
     }
     // The keys, along the bottom.
-    const keys = MR.controls ? MR.controls.line({ sound, alone: ALONE }) : ("← → lanes   ↑ ↓ speed   ramps: hit them straight   z x kick   space slow motion   f fire (in slow motion)   " +
+    const keys = MR.controls ? MR.controls.line({ sound, alone: ALONE }) : ("← → lanes   ↑ ↓ speed   ramps: hit them straight   z x kick   space slow motion   f fire   " +
          "b bomb   o oil   e EMP   u turn round   v view   l difficulty   n sound" + (sound ? " (on)" : "") + "   m music   p pause" + (ALONE ? "" : "   q the fight"));
     ctx.font = `${Math.round(S * 0.8)}px Menlo, Monaco, Consolas, monospace`;
     const wide = ctx.measureText(keys).width, room = w - S * 2;

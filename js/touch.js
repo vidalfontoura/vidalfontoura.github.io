@@ -325,7 +325,7 @@
       for (const k of ["bomb", "oil", "emp"]) set(k, { label: `${k.toUpperCase()} ${g.ammo[k]}`, out: !g.ammo[k] });
       const boarded = g.jumpers.some((j) => j.state === "board");
       set("kick_left", { hot: boarded }); set("kick_right", { hot: boarded });
-      set("fire", { out: !g.slowing, hot: !!g.slowing });
+      set("fire", { out: !g.can_fire(), hot: !!g.slowing });
       set("slow", { hot: !!g.slowing, out: g.focus <= 0.03 });
       set("pause", { label: app.paused ? "GO ON" : "PAUSE", hot: app.paused });
       set("sound", { out: !app.sounds.on }); set("music", { out: !app.sounds.music });

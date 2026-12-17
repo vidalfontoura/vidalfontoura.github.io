@@ -22,7 +22,7 @@
   watch("leap_across", () => count("bridge_leaps"));
   watch("throw_off", () => count("jumpers_thrown"));
   watch("turn", () => count("u_turns"));
-  watch("fire", (g) => { if (g.slowing) count("shots"); });
+  watch("fire", (g) => { if (g.can_fire()) count("shots"); });
   watch("use", (g, weapon) => { if (g.ammo[weapon] > 0) count(weapon + "_used"); });
   watch("command", (g, name) => {
     if (g.state !== "ride" || g.carried) return;

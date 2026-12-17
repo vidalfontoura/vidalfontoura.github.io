@@ -46,7 +46,7 @@
     { name: "ramp", when: (g) => g.dir > 0 && near(g, (v) => v.ramp || ["lift", "leap", "ramp"].includes(v.kind), 34), done: () => flown,
       text: () => "A GLOWING RAMP AHEAD:\nRIDE STRAIGHT UP IT!" },
     { name: "slow", when: (g) => g.focus > 0.15 && g.vehicles.some((v) => MR.chase.HUNTERS.includes(v.kind) && !v.wrecked && Math.abs(v.y - g.y) < 12), done: () => slowed,
-      text: () => (touch() ? "CHASED? TAP SLOW,\nTHEN FIRE" : `CHASED? ${key("focus", "SPACE")} FOR SLOW MOTION,\nTHEN ${key("fire", "F")} TO FIRE`) },
+      text: () => (touch() ? "CHASED? TAP FIRE!\nTAP SLOW FIRST TO FIRE FASTER" : `CHASED? ${key("fire", "F")} TO FIRE!\n${key("focus", "SPACE")} FIRST TO FIRE FASTER`) },
   ];
   const LONG = 6;                           // seconds a hint stays, at most
   const left = kept("mlo.helped") || kept("mlo.initials") || app.rides >= 3 ? [] : HINTS.slice();
@@ -68,7 +68,7 @@
     }
     if (!left.length && !now) return;
     const riding = g.state === "ride" && !g.carried && !app.paused && !covered;
-    if (g.state === "ride" && !g.carried) { if (g.air > 0 && g.off_at != null && g.t - g.off_at > 1.5) flown = true; if (g.slowing) slowed = true; }
+    if (g.state === "ride" && !g.carried) { if (g.air > 0 && g.off_at != null && g.t - g.off_at > 1.5) flown = true; if (g.slowing || g.shots.length) slowed = true; }
     if (!riding) { hint.hidden = true; return; }
     if (now) {
       shown += dt;

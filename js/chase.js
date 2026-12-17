@@ -22,6 +22,7 @@
   const FOCUS_TIME = 6.0;
   const GAINS = { near: 0.08, jump: 0.12, shard: 0.15, takedown: 0.25, kick: 0.05 };
   const SHOT_COST = 0.05;
+  const FAST_SHOT = { cost: 0.15, reload: 0.6 };      // at full speed a shot takes more of the bar, and a moment (seconds) to the next
   const SHOT_SPEED = 30.0;
   const SHOT_RANGE = 22.0;
 
@@ -297,7 +298,7 @@
       this.pulses = [];         // [x, y, age]
       this.bullets = [];        // [x, y, dx, dy, life, kind ("bullet" or "round"), who fired]
       this.shards = 0;
-      this.hurt = 0.0;
+      this.hurt = 0.0; this.reload = 0.0;
       this.kick = null; this.kick_cool = 0.0;   // [side, seconds left] while kicking
       this.vehicles = []; this.sparks = [];   // sparks: [x, y, dx, dy, life, kind]: "spark", "fire", "debris"
       this.blasts = [];         // [x, y, age, size]
@@ -622,14 +623,18 @@
 
     gain(what) { this.focus = Math.min(1.0, this.focus + GAINS[what]); }
 
-    // In slow motion, the passenger fires at the nearest interceptor in sight.
+    // The passenger fires at the nearest interceptor in sight: in slow motion as fast as you like, at full speed
+    // for more of the bar, one shot at a time.
+    can_fire() { return this.slowing || (this.reload <= 0 && this.focus >= FAST_SHOT.cost); }
     fire() {
-      if (!this.slowing) { this.say("SLOW MOTION FIRST (SPACE)"); return; }
+      if (!this.slowing && this.reload > 0) return;
       const targets = this.vehicles.filter((v) => (isChaser(v.kind) || v.kind === "predator") && !v.wrecked && Math.abs(v.y - this.y) < SHOT_RANGE);
       if (!targets.length) { this.say("NO TARGET"); return; }
+      if (!this.can_fire()) { this.say("BAR TOO LOW TO FIRE"); return; }
       const target = py.min_by(targets, (v) => hypot(v.x - this.x, v.y - this.y));
       this.shots.push([this.x, target.y < this.y ? this.y - 0.3 : this.y + 0.3, target, 1.5]);
-      this.focus = Math.max(0.0, this.focus - SHOT_COST);
+      this.focus = Math.max(0.0, this.focus - (this.slowing ? SHOT_COST : FAST_SHOT.cost));
+      if (!this.slowing) this.reload = FAST_SHOT.reload;
       this.events.push(["whistle", this.x, "shot"]);
     }
 
@@ -687,7 +692,7 @@
       this.time_scale += (target - this.time_scale) * Math.min(1.0, dt * (target < this.time_scale ? 6 : 2.5));
       const world = dt * this.time_scale;
       this.t += world;
-      this.hurt = Math.max(0.0, this.hurt - dt);
+      this.hurt = Math.max(0.0, this.hurt - dt); this.reload = Math.max(0.0, this.reload - dt);
       if (this.carried && !this.vehicles.includes(this.carrier)) this.carried = false;
       if (this.carried) {
         const c = this.carrier;
@@ -2025,7 +2030,7 @@
   }
 
   MR.chase = { MOON, BOSCH, MARS, PREDATOR, world_of, TRAIN, OVERPASS, BIG, GAP, LEAP, GHOST, isChaser, TURN_TIME, TURN_SLOW, JUMPER, ROOF, j_hit, DIFFICULTY, DIFFICULTIES, harden, ROAD, COURSE_STEP, course, LANES, SPEED_MIN, SPEED_MAX, SPEED_START, SPEED_STEP, ACCEL, STEER, NUDGE, HEALTH, FORGIVE, FOCUS_TIME,
-               GAINS, SHOT_COST, SHOT_SPEED, SHOT_RANGE, SLOW, NEAR, KICK_REACH, KICK_COOLDOWN, INVULNERABLE, KMH,
+               GAINS, SHOT_COST, FAST_SHOT, SHOT_SPEED, SHOT_RANGE, SLOW, NEAR, KICK_REACH, KICK_COOLDOWN, INVULNERABLE, KMH,
                RAMP_ANGLE, RAMP_MIDDLE, AIR, BLAST, AMMO, AMMO_MAX, CRATE, BOMB_FUSE, BOMB_ARM, OIL_TIME, EMP_REACH,
                EMP_STUN, DRIFT, SIZES, CARRIER_WAIT, OBSTACLES, PICKUPS, MINE, GUNS, LANE_LONG, HUNTERS, HUNTER,
                STAGES, Vehicle, types_bike, overlap, Chase, KEYS, BODY_COLOURS, MATERIALS, screen_body };
