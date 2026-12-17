@@ -4,7 +4,7 @@
 // striped sun and a wireframe city — with bloom, light trails, fireballs and code rain.
 (function () {
   const C = MR.chase;
-  const { Chase, LANES, HEALTH, KMH, STAGES, HUNTERS, EMP_REACH } = C;
+  const { Chase, HEALTH, KMH, STAGES, HUNTERS, EMP_REACH } = C;
   const { m4, shader, Batch, Post } = MR.gl;
   const COSTUME = MR.colours.COSTUME_COLOURS;
 
@@ -18,6 +18,8 @@
   const DECK = 0.62;
   const HOP = 6.2;       // an overpass: this high over the highway
   const BRIDGE_H = 3.4;   // the second road, the bridge: this high up (world units), GAP lanes to the highway's right
+  let LANES = C.LANES;    // lanes of the road now: the game's own count (set before each picture; others ask with WIDE)
+  const WIDE = () => LANES;
   const SPAN = () => LANES + MR.chase.GAP;     // lanes from one road's left edge to the other's
   // Where the far side of the highway is the open ocean (the ocean drive): stretches of road.
   const ocean = (y) => Math.sin(y / 70 + 1.3) + 0.4 * Math.sin(y / 23 + 0.5) > 0.3;      // the car carrier's deck, world units up
@@ -880,6 +882,7 @@
     }
 
     draw(g, { behind = true, view = null, slow = 0, dt = 0, paused = false } = {}) {
+      LANES = g.lanes || C.LANES;
       view = view || (behind ? "behind" : "above");
       this.view = view;
       behind = view !== "above";
@@ -2488,5 +2491,5 @@
   }
 
   MR.chase3d = { UNIT, CURVE, HILLS, FAR, LANE_W, DECK, Renderer, ChaseApp, hill, hud, Builder, frame, at, add, sub, scale, norm, crossv, rgb, ZERO, NOBOX,
-                  CAR_SHAPES, HEAD, TAIL, GREEN, LETTERS, REGOLITH, SPAN, moon_hill };
+                  CAR_SHAPES, HEAD, TAIL, GREEN, LETTERS, REGOLITH, SPAN, WIDE, moon_hill };
 })();

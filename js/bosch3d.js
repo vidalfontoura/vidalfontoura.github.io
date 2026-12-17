@@ -5,7 +5,7 @@
 (function () {
   const X = MR.chase3d;
   if (!X || !X.colony || !X.colony.KINDRED || !X.Renderer.prototype.build_pony) return;
-  const { at, add, scale, norm, frame, ZERO, UNIT, LANE_W, REGOLITH, SPAN, moon_hill, LETTERS } = X;
+  const { at, add, scale, norm, frame, ZERO, UNIT, LANE_W, REGOLITH, SPAN, WIDE, moon_hill, LETTERS } = X;
   const { coat, metal, plain, lamp, glass, sheet, hull, limb, box, rod, egg } = X.kit;
   const { KINDS, FOOT, PLANS, SIGNS, LAMPS, KINDRED, turned, chance, shader, QUAD_VS, two_bones } = X.colony;
   const { m4 } = MR.gl, { LANES } = MR.chase;
@@ -373,10 +373,11 @@
     for (const v of [A, B, C, A, C, D]) this.cuts.vertex(...v);
   };
   // Who is who: [as high as it may be], no wider than its lane allows.
-  const TALL = { elephant: 2.0, giraffe: 3.1, unicorn: 1.5, boar: 1.2, monkey: 1.4, peacock: 1.7, leopard: 1.6, pig: 1.6, goat: 2.0, deer: 2.0, camel: 2.6, goldfinch: 1.7, strawberry: 1.3, owl: 2.2, bagpipe: 1.9, skull: 1.4, drum: 1.4, lute: 2.5, harp: 2.5, skater: 1.8, nun: 2.1, gurdy: 2.9, hydra: 2.1, pink: 2.3, knight: 1.9, prince: 3.3, treeman: 3.2 };
-  const CARS = [["elephant", "giraffe", "unicorn", "boar", "monkey", "peacock"], ["pig", "goat", "deer", "goldfinch", "strawberry", "pig"], ["bagpipe", "skull", "drum", "lute", "harp", "skater", "nun"]];
-  const CARTS = ["elephant", "camel", "gurdy"], HUNT = { police: ["hydra", "pink", "knight"], federal: ["leopard", "owl", "prince"], rogue: ["treeman", "treeman", "treeman"] };
-  const LEFTWARD = new Set(["unicorn", "boar", "monkey", "leopard", "peacock", "deer", "giraffe", "bagpipe", "nun", "prince"]);      // (which way it looks in the painting)
+  const TALL = { elephant: 2.0, giraffe: 3.1, unicorn: 1.5, boar: 1.2, monkey: 1.4, peacock: 1.7, leopard: 1.6, pig: 1.6, goat: 2.0, deer: 2.0, camel: 2.6, goldfinch: 1.7, strawberry: 1.3, owl: 2.2, bagpipe: 1.9, "big fish": 1.4, beast: 1.9, butterfly: 2.1, reader: 2.1, mouse: 2.2, lizard: 1.3, drum: 1.4, lute: 2.5, harp: 2.5, skater: 1.8, nun: 2.1, gurdy: 2.9, hydra: 2.1, pink: 2.3, knight: 1.9, prince: 3.3, treeman: 3.2 };
+  const CARS = [["elephant", "giraffe", "unicorn", "boar", "monkey", "peacock"], ["pig", "goat", "deer", "goldfinch", "strawberry", "pig"], ["mouse", "butterfly", "reader", "lizard", "skater", "nun"]];      // (hell: only its demons; the instruments and the big fish stand along the road)
+  const CARTS = ["elephant", "camel", "beast"], HUNT = { police: ["hydra", "pink", "knight"], federal: ["leopard", "owl", "prince"], rogue: ["treeman", "treeman", "treeman"] };
+  const LEFTWARD = new Set(["unicorn", "boar", "monkey", "leopard", "peacock", "deer", "giraffe", "bagpipe", "nun", "prince", "butterfly", "mouse", "lizard", "big fish"]);      // (which way it looks in the painting)
+  const LIT_UP = { butterfly: 1.7, beast: 1.5, reader: 1.45, lizard: 1.3, skater: 1.6 };      // (dark ones in a dark place: lit up some)
   const fit = (name, wide, k = 1) => Math.min(TALL[name] * k, wide * art.at[name][3] / art.at[name][2]);
   R.build_painted = function (g, v) {
     const hunts = HUNT[v.kind], cart = v.kind === "truck" && !v.ramp;
@@ -399,7 +400,7 @@
     const step = (v.y * UNIT) / 1.15 * (v.oncoming ? -1 : 1) + c.off, hop = v.wrecked ? 0 : Math.abs(Math.sin(step)) * 0.16, roll = v.wrecked ? 1.35 * (c.right ? 1 : -1) : dizzy ? 0.3 * Math.sin(t * 9) : 0.085 * Math.sin(step) + Math.max(-0.2, Math.min(0.2, across * 0.06));
     this.shadow(add(base, [0, 0.008, 0]), F, Math.min(W, high) * 1.05, v.h * UNIT * 0.8, 0.6);
     const warn = v.state === "warn", lunge = warn || v.state === "lunge";
-    this.cutout(name, add(base, [0, hop + (v.wrecked ? 0.35 : 0), 0]), high * (lunge && hunts ? 1.12 : 1), { flip: c.right === LEFTWARD.has(name), roll, ghost: v.kind === "ghost", squash: v.wrecked ? 1 : 1 + 0.05 * Math.cos(step * 2) });
+    this.cutout(name, add(base, [0, hop + (v.wrecked ? 0.35 : 0), 0]), high * (lunge && hunts ? 1.12 : 1), { shade: LIT_UP[name] || 1, flip: c.right === LEFTWARD.has(name), roll, ghost: v.kind === "ghost", squash: v.wrecked ? 1 : 1 + 0.05 * Math.cos(step * 2) });
     const head = add(base, [0, v.wrecked ? 1.1 : high, 0]);
     if (v.kind === "ghost") { for (let i = 0; i < 8; i++) this.dot(add(base, [0.7 * Math.sin(i * 2.4 + t * 3), 0.3 + 0.28 * i, 0.4 * Math.cos(i * 1.7 + t * 2)]), [0.4, 0.8, 1.4], 0.25, 0.45); return true; }
     if (v.wrecked) { this.build_stars(head, t + c.off); return true; }
@@ -412,10 +413,10 @@
   // What stands along the road: the great things by themselves, woods behind them, small ones close to the road.
   const GREAT = [[["fountain", 11], ["dragon", 8], ["giraffe", 4.2], ["palm", 6.5], ["elephant", 3.2], ["dragon", 7]],
                  [["pink tower", 12], ["strawberry", 4], ["blue fountain", 12], ["camel", 4], ["gold tower", 9.5], ["right globe", 12], ["red tower", 9]],
-                 [["treeman", 9], ["harp", 7], ["prince", 7.5], ["gurdy", 8.5], ["ears", 5], ["lute", 7.5], ["bagpipe", 5]]];
-  const SMALL = [["peacock", "boar", "palm", "monkey", "unicorn"], ["goldfinch", "goat", "strawberry", "pig", "deer"], ["skull", "nun", "drum", "skater", "bagpipe"]];
+                 [["big fish", 6], ["harp", 7.5], ["treeman", 9], ["gurdy", 8.5], ["drum", 4.5], ["lute", 8], ["bagpipe", 6], ["prince", 7.5], ["ears", 5]]];
+  const SMALL = [["peacock", "boar", "palm", "monkey", "unicorn"], ["goldfinch", "goat", "strawberry", "pig", "deer"], ["drum", "bagpipe", "harp", "lute"]];
   R.build_painting = function (g, lo, hi, a, b) {
-    const right = SPAN() + LANES, t = this.time, free = (y, pad) => !g.portals.some((p) => Math.abs(y - p.y) < pad);
+    const right = SPAN() + WIDE(), t = this.time, free = (y, pad) => !g.portals.some((p) => Math.abs(y - p.y) < pad);
     const put = (name, side, out, y, high, o) => { const x = side < 0 ? -out : right + out, h = moon_hill(side < 0 ? x : x - SPAN(), y), p = this.P(g, x, y, h - 0.06, 0); this.cutout(name, p, high, o); if (high < 5) this.shadow(add(p, [0, 0.09, 0]), frame(p, this.forward(g, y)), high * 0.5, 0.5, 0.4); };
     for (let k = Math.floor(lo / 19); k * 19 < hi; k++) for (const side of [-1, 1]) {
       const y = k * 19 + (side > 0 ? 9 : 0), part = Math.round(g.bosch_part(y)), list = GREAT[part], [name, high] = list[(((k * 2 + (side > 0 ? 3 : 0)) % list.length) + list.length) % list.length], c = chance(k, side + 5);
@@ -431,12 +432,12 @@
       const y = k * 5 + 2.5 * chance(k, 40), c = chance(k, 41), part = Math.round(g.bosch_part(y)), list = SMALL[part], name = list[((k * 2 + Math.floor(chance(k, 42) * 2)) % list.length + list.length) % list.length];
       if (c > 0.72 || !free(y, 10) || g.in_tunnel(y, 2)) continue;
       const bob = 0.04 * Math.sin(t * 1.7 + k);
-      put(name, -1, 1.0 + 4.2 * c, y, Math.min(TALL[name] || 2.4, 2.1) * 0.85, { flip: chance(k, 43) > 0.5, roll: bob });
-      if (c < 0.3) { const p = this.P(g, LANES + 1.1 + 2.0 * c, y + 2, -0.05, 0); this.cutout(name, p, Math.min(TALL[name] || 2, 1.8) * 0.8, { flip: c > 0.15, roll: -bob }); }
+      put(name, -1, (part === 2 ? 3.6 : 1.0) + 4.2 * c, y, Math.min(TALL[name] || 2.4, 2.1) * 0.85, { flip: chance(k, 43) > 0.5, roll: bob });
+      if (c < 0.3 && part < 2) { const p = this.P(g, WIDE() + 1.1 + 2.0 * c, y + 2, -0.05, 0); this.cutout(name, p, Math.min(TALL[name] || 2, 1.8) * 0.8, { flip: c > 0.15, roll: -bob }); }
     }
     // where one panel ends the next begins, between two of its greatest
     for (const [y, l, r, high] of [[a, "pink tower", "blue fountain", 14], [b, "treeman", "ears", 11]]) if (y > lo && y < hi) for (const [name, side] of [[l, -1], [r, 1]]) {
-      const k = name === "ears" ? high * 0.5 : high, x = k * art.at[name][2] / art.at[name][3] / 2 / LANE_W + 0.7; this.cutout(name, this.P(g, side < 0 ? -x : LANES + x, y, -0.1, 0), k);
+      const k = name === "ears" ? high * 0.5 : high, x = k * art.at[name][2] / art.at[name][3] / 2 / LANE_W + 0.7; this.cutout(name, this.P(g, side < 0 ? -x : WIDE() + x, y, -0.1, 0), k);
     }
   };
 
@@ -464,7 +465,7 @@
     }
     return { ...G, o: at(G, 0, (name === "giraffe" ? 1.3 : 0.75) * k, name === "giraffe" ? 0.5 * k : 0.2) };
   };
-  const CAST = [["elephant", "giraffe", "unicorn", "giraffe", "finch"], ["strawberry", "finch", "owl", "fish", "strawberry"], ["egg", "helmet", "lute", "egg", "fish"]];
+  const CAST = [["elephant", "giraffe", "unicorn", "giraffe", "finch"], ["strawberry", "finch", "owl", "fish", "strawberry"], ["egg", "helmet", "egg", "owl"]];
   R.creature_of = function (g, v) {
     this.zoo = this.zoo || new WeakMap();
     let c = this.zoo.get(v);
@@ -569,7 +570,7 @@
     for (let k = Math.floor(lo / 7); k * 7 < Math.min(hi, g.y + 80); k++) for (const side of [-1, 1]) {
       const y = k * 7 + 3 * chance(k, side), part = g.bosch_part(y);
       if (g.in_tunnel(y, 2) || g.portals.some((p) => Math.abs(y - p.y) < 12)) continue;
-      const c = chance(k, side + 60), out = 1.6 + 3.2 * chance(k, side + 70), x = side < 0 ? -out : LANES + 0.9 + out * 0.35, h = side < 0 ? moon_hill(x, y) : -0.03;
+      const c = chance(k, side + 60), out = 1.6 + 3.2 * chance(k, side + 70), x = side < 0 ? -out : WIDE() + 0.9 + out * 0.35, h = side < 0 ? moon_hill(x, y) : -0.03;
       if (painted && part < 1.5) continue;
       if (part < 1.5) {
         if (c > 0.55 || side > 0) continue;
@@ -592,7 +593,7 @@
     // where a panel ends: the garden's two towers, hell's two great ears and the knife between them
     for (const [y, hell] of [[a, false], [b, true]]) {
       if (painted || y < lo || y > hi) continue;
-      const F = frame(this.P(g, LANES / 2, y, 0, 0), this.forward(g, y)), half = LANES * LANE_W / 2 + 1.4;
+      const F = frame(this.P(g, WIDE() / 2, y, 0, 0), this.forward(g, y)), half = WIDE() * LANE_W / 2 + 1.4;
       for (const s of [-1, 1]) {
         if (!hell) this.stand(this.model(s < 0 ? "pink tower" : "blue tower"), { ...F, o: at(F, s * (half + 0.2), 0, 0) }, { k: 1.25, floor: F.o[1] - 2 });
         else this.stand(this.model("ruin"), frame(at(F, s * (half + 0.9), 0, 0), scale(F.f, -1)), { k: 1.9, floor: F.o[1] - 2 });

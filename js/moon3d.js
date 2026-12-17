@@ -5,7 +5,7 @@
 (function () {
   const X = MR.chase3d;
   if (!X || !X.kit) return;
-  const { at, add, sub, scale, norm, frame, ZERO, UNIT, LANE_W, LETTERS, REGOLITH, SPAN, moon_hill } = X;
+  const { at, add, sub, scale, norm, frame, ZERO, UNIT, LANE_W, LETTERS, REGOLITH, SPAN, WIDE, moon_hill } = X;
   const { coat, metal, glass, plain, lamp, sheet, hull, box, rod, egg, car_wheel } = X.kit;
   const { shader, m4 } = MR.gl, { LANES, MOON } = MR.chase;      // (mars3d.js adds its own to all this)
   const R = X.Renderer.prototype;
@@ -361,12 +361,12 @@
       if (g.portals.some((p) => Math.abs(y - p.y) < 14)) continue;
       const [, , , small, large] = KINDS.find((d) => d[0] === name), c = chance(k, side), size = small + (large - small) * c;
       const out = 1.2 + FOOT[name] * size / LANE_W + 4.5 * chance(k + 40, side) * (name === "tower" || name === "rocket" ? 1.4 : 1);
-      const x = side < 0 ? -out : SPAN() + LANES + out, h = moon_hill(side < 0 ? x : x - SPAN(), y);
+      const x = side < 0 ? -out : SPAN() + WIDE() + out, h = moon_hill(side < 0 ? x : x - SPAN(), y);
       const p = this.P(g, x, y, h * 0.9, 0), f = this.forward(g, y);
       this.stand(this.model(name), frame(p, side < 0 ? [-f[2], 0, f[0]] : [f[2], 0, -f[0]], { yaw: name === "solar" ? (side < 0 ? 0 : Math.PI) : (c - 0.5) * 0.9 }), { k: size, floor: p[1] - 2 });
     }
     for (let k = Math.floor(lo / 4); k * 4 < Math.min(hi, g.y + 70); k++) {                     // rocks, by the road and in the dip under the bridge
-      const a = chance(k, 5), x = a < 0.5 ? -0.9 - a * 7 : LANES + 0.9 + (a - 0.5) * 5.5, s = 0.1 + 0.34 * chance(k, 8) ** 2;
+      const a = chance(k, 5), x = a < 0.5 ? -0.9 - a * 7 : WIDE() + 0.9 + (a - 0.5) * 5.5, s = 0.1 + 0.34 * chance(k, 8) ** 2;
       const p = this.P(g, x, k * 4 + a * 3, x < 0 ? moon_hill(x, k * 4 + a * 3) : -0.03, 0);
       this.stand(this.model("rock"), frame(p, [Math.sin(k), 0, Math.cos(k)]), { k: s, floor: p[1] - 1 });
     }
@@ -380,7 +380,7 @@
     // a sign over the road, a little way in
     const sign = Math.max(0, start, bosch ? g.y0 : 0) + 100;
     if (!high && sign > lo && sign < hi) {
-      const F = frame(this.P(g, LANES / 2, sign, 0, 0), this.forward(g, sign)), half = LANES * LANE_W / 2 + 0.75, [text, edge, letters] = typeof SIGNS[this.world] === "function" ? SIGNS[this.world](g, sign) : SIGNS[this.world], px = 0.15, wide = text.length * 6 - 1;
+      const F = frame(this.P(g, WIDE() / 2, sign, 0, 0), this.forward(g, sign)), half = WIDE() * LANE_W / 2 + 0.75, [text, edge, letters] = typeof SIGNS[this.world] === "function" ? SIGNS[this.world](g, sign) : SIGNS[this.world], px = 0.15, wide = text.length * 6 - 1;
       for (const sd of [-1, 1]) B.box(F, sd * half, 2.6, 0, 0.22, 5.2, 0.3, [0.16, 0.17, 0.2]);
       B.box(F, 0, 5.0, 0, half * 2, 1.25, 0.18, [0.02, 0.025, 0.035]);
       for (const y of [4.36, 5.64]) B.box(F, 0, y, -0.02, half * 2, 0.06, 0.2, ZERO, edge);
@@ -428,7 +428,7 @@
     if (k <= 0.01) return;
     this.gate_open = k;
     this.r = 0;
-    const base = this.P(g, LANES / 2, gate.y, 0, 0), F = frame(base, this.forward(g, gate.y)), B = this.B, t = this.time, N = 40, size = RADIUS * k;
+    const base = this.P(g, WIDE() / 2, gate.y, 0, 0), F = frame(base, this.forward(g, gate.y)), B = this.B, t = this.time, N = 40, size = RADIUS * k;
     this.r = null;
     this.gate_at = { mid: at(F, 0, MID, 0), r: F.r, f: F.f, size, gate };
     const on = (a, r, z) => at(F, Math.cos(a) * r, MID + Math.sin(a) * r, z);

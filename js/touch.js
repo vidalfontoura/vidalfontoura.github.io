@@ -209,7 +209,7 @@
       const v = swerve(this.tilted - this.level) * (g.dir < 0 ? -1 : 1);
       if (!v) return;
       const to = Math.max(g.x - 0.8, Math.min(g.x + 0.8, g.to_x + v * dt));       // (never far ahead of the bike: level it and it stops)
-      g.to_x = Math.max(g.half_w(), Math.min(MR.chase.LANES - g.half_w(), to));
+      g.to_x = Math.max(g.half_w(), Math.min(g.lanes - g.half_w(), to));
     }
 
     // The two arrows are one thing to the thumb: it may slide from one to the other without lifting, and
@@ -251,7 +251,7 @@
       h.time += dt;
       if (h.time <= HOLD) return;
       const to = Math.max(g.x - 0.8, Math.min(g.x + 0.8, g.to_x + h.side * (g.dir < 0 ? -1 : 1) * GOES * dt));
-      g.to_x = Math.max(g.half_w(), Math.min(MR.chase.LANES - g.half_w(), to));
+      g.to_x = Math.max(g.half_w(), Math.min(g.lanes - g.half_w(), to));
     }
 
     press(key) { this.app.key({ key, preventDefault() {} }); }

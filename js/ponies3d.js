@@ -5,7 +5,7 @@
 (function () {
   const X = MR.chase3d;
   if (!X || !X.colony || !X.colony.two_bones) return;
-  const { at, add, scale, frame, ZERO, UNIT, LANE_W, REGOLITH, SPAN, moon_hill } = X;
+  const { at, add, scale, frame, ZERO, UNIT, LANE_W, REGOLITH, SPAN, WIDE, moon_hill } = X;
   const { coat, metal, plain, lamp, sheet, box, rod } = X.kit;
   // (how finely the round things are made: 1, or less for a pony seen from afar)
   let fine = 1;
@@ -323,7 +323,7 @@
       const y = (k + (side > 0 ? 0.5 : 0)) * EVERY, name = PLANS.ponies[(((k * 5 + (side > 0 ? 6 : 0)) % N) + N) % N];
       if (!clear(y, 14) || (name !== "paddock" && name !== "windmill")) continue;
       const [, , , small, large] = KINDS.find((d) => d[0] === name), c = chance(k, side), size = small + (large - small) * c, out = 1.2 + FOOT[name] * size / LANE_W + 4.5 * chance(k + 40, side);
-      const X_ = (o) => (side < 0 ? -o : SPAN() + LANES + o), high = (x, yy) => moon_hill(side < 0 ? x : x - SPAN(), yy), f = this.forward(g, y);
+      const X_ = (o) => (side < 0 ? -o : SPAN() + WIDE() + o), high = (x, yy) => moon_hill(side < 0 ? x : x - SPAN(), yy), f = this.forward(g, y);
       if (name === "windmill") {
         const x = X_(out), p = this.P(g, x, y, high(x, y) * 0.9, 0), F = frame(p, side < 0 ? [-f[2], 0, f[0]] : [f[2], 0, -f[0]], { yaw: (c - 0.5) * 0.9 });
         this.stand(this.model("sails"), frame(at(F, 0, 2.15 * size, 0.64 * size), F.f, { roll: t * 0.9 + k }), { k: size, floor: p[1] - 5 });
@@ -348,14 +348,14 @@
     // the rainbows over it
     for (const o of g.rainbows || []) {
       if (o.y < lo || o.y > hi) continue;
-      const F = frame(this.P(g, LANES / 2, o.y, 0, 0), this.forward(g, o.y)), r0 = BOW;
+      const F = frame(this.P(g, WIDE() / 2, o.y, 0, 0), this.forward(g, o.y)), r0 = BOW;
       this.stand(this.model("rainbow"), F, { on: o.past ? 0.5 : 1 + 0.25 * Math.sin(t * 5), floor: F.o[1] - 2 });
       if (!o.past) for (let i = 0; i < 16; i++) { const a = chance(i, 4) * Math.PI, z = chance(i, 6) - 0.5, e = r0 * (0.35 + 0.6 * chance(i, 8)), w = (t * 0.7 + chance(i, 5)) % 1; this.dot(at(F, Math.cos(a) * e, Math.sin(a) * e, z), [1.4, 1.3, 0.8], 0.3, Math.sin(w * Math.PI) * 0.9); }
     }
     // butterflies, near the road
     for (let k = Math.floor((g.y - 4) / 3); k * 3 < g.y + 26; k++) {
       if (chance(k, 51) > 0.45) continue;
-      const s = chance(k, 52) < 0.5 ? -1 : 1, x = (s < 0 ? -1.4 : LANES + 1.2) + 0.7 * Math.sin(t * 1.1 + k), y = k * 3 + 0.8 * Math.cos(t * 0.8 + k * 2), F = frame(this.P(g, x, y, 0.8 + 0.35 * Math.sin(t * 2.3 + k), 0), [Math.sin(t + k), 0, Math.cos(t + k)]), open = Math.sin(t * 17 + k) * 0.9, col = [[1, 0.55, 0.05], [0.25, 0.5, 1], [1, 0.9, 0.2], [1, 0.4, 0.7]][((k % 4) + 4) % 4];
+      const s = chance(k, 52) < 0.5 ? -1 : 1, x = (s < 0 ? -1.4 : WIDE() + 1.2) + 0.7 * Math.sin(t * 1.1 + k), y = k * 3 + 0.8 * Math.cos(t * 0.8 + k * 2), F = frame(this.P(g, x, y, 0.8 + 0.35 * Math.sin(t * 2.3 + k), 0), [Math.sin(t + k), 0, Math.cos(t + k)]), open = Math.sin(t * 17 + k) * 0.9, col = [[1, 0.55, 0.05], [0.25, 0.5, 1], [1, 0.9, 0.2], [1, 0.4, 0.7]][((k % 4) + 4) % 4];
       for (const w of [-1, 1]) { const a = at(F, 0, 0, 0.05), b = at(F, 0, 0, -0.05), c = at(F, w * 0.13 * Math.cos(open), 0.13 * Math.sin(open), 0.09), d = at(F, w * 0.1 * Math.cos(open), 0.1 * Math.sin(open), -0.09); B.tri(a, c, b, col, scale(col, 0.3)); B.tri(b, c, d, col, scale(col, 0.3)); }
     }
     this.r = was;
