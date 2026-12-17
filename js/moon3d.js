@@ -357,6 +357,7 @@
     // the colony: plots of land either side (on the right, beyond the bridge)
     for (let k = Math.floor(lo / EVERY); k * EVERY < hi; k++) for (const side of [-1, 1]) {
       const y = (k + (side > 0 ? 0.5 : 0)) * EVERY, PLAN = typeof PLAN_ === "function" ? PLAN_(g, y) : PLAN_, n = (((k * 5 + (side > 0 ? 6 : 0)) % PLAN.length) + PLAN.length) % PLAN.length, name = PLAN[n];
+      if (!name) continue;
       if (g.portals.some((p) => Math.abs(y - p.y) < 14)) continue;
       const [, , , small, large] = KINDS.find((d) => d[0] === name), c = chance(k, side), size = small + (large - small) * c;
       const out = 1.2 + FOOT[name] * size / LANE_W + 4.5 * chance(k + 40, side) * (name === "tower" || name === "rocket" ? 1.4 : 1);
@@ -377,9 +378,9 @@
       this.glow_quad(this.P(g, 0.9, y, 0.015, 0), F, 5.5, 8, LAMPS[this.world], 0.2);
     }
     // a sign over the road, a little way in
-    const sign = Math.max(0, start) + 100;
+    const sign = Math.max(0, start, bosch ? g.y0 : 0) + 100;
     if (!high && sign > lo && sign < hi) {
-      const F = frame(this.P(g, LANES / 2, sign, 0, 0), this.forward(g, sign)), half = LANES * LANE_W / 2 + 0.75, [text, edge, letters] = SIGNS[this.world], px = 0.15, wide = text.length * 6 - 1;
+      const F = frame(this.P(g, LANES / 2, sign, 0, 0), this.forward(g, sign)), half = LANES * LANE_W / 2 + 0.75, [text, edge, letters] = typeof SIGNS[this.world] === "function" ? SIGNS[this.world](g, sign) : SIGNS[this.world], px = 0.15, wide = text.length * 6 - 1;
       for (const sd of [-1, 1]) B.box(F, sd * half, 2.6, 0, 0.22, 5.2, 0.3, [0.16, 0.17, 0.2]);
       B.box(F, 0, 5.0, 0, half * 2, 1.25, 0.18, [0.02, 0.025, 0.035]);
       for (const y of [4.36, 5.64]) B.box(F, 0, y, -0.02, half * 2, 0.06, 0.2, ZERO, edge);

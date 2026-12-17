@@ -5,7 +5,7 @@
 (function () {
   const X = MR.chase3d;
   if (!X || !X.colony || !X.colony.KINDRED || !X.Renderer.prototype.build_pony) return;
-  const { at, add, scale, norm, frame, ZERO, UNIT, LANE_W, REGOLITH, SPAN, moon_hill } = X;
+  const { at, add, scale, norm, frame, ZERO, UNIT, LANE_W, REGOLITH, SPAN, moon_hill, LETTERS } = X;
   const { coat, metal, plain, lamp, glass, sheet, hull, limb, box, rod, egg } = X.kit;
   const { KINDS, FOOT, PLANS, SIGNS, LAMPS, KINDRED, turned, chance, shader, QUAD_VS, two_bones } = X.colony;
   const { m4 } = MR.gl, { LANES } = MR.chase;
@@ -241,8 +241,9 @@
                   ["great berry", "pink tower", "globe", "tree", "blue tower", "great berry", "mussel", "great owl", "pink tower", "globe", "blue tower"],
                   ["ruin", "harp", "gallows", "great treeman", "ruin", "great lute", "gallows", "ruin", "harp", "great treeman", "ruin"]];
   for (const [name, [foot, small, large, make]] of Object.entries(SCENE)) { KINDS.push([name, 0, make, small, large]); FOOT[name] = foot; }
-  PLANS.bosch = (g, y) => PANELS[Math.round(g.bosch_part(y))];
-  SIGNS.bosch = ["PARADISE", [1.2, 0.45, 0.5], [1.3, 1.2, 1.0]];
+  PLANS.bosch = (g, y) => (art.ready ? [null] : PANELS[Math.round(g.bosch_part(y))]);
+  SIGNS.bosch = (g, y) => [["PARADISE", [0.5, 0.3, 0.06], [0.9, 0.8, 0.6]], ["GARDEN", [0.6, 0.22, 0.24], [0.9, 0.8, 0.6]], ["HELL", [1.2, 0.35, 0.05], [1.8, 0.5, 0.1]]][Math.round(g.bosch_part(y))];
+  Object.assign(LETTERS, { G: [" ####", "#", "#  ##", "#   #", " ####"], H: ["#   #", "#   #", "#####", "#   #", "#   #"] });
   LAMPS.bosch = ZERO;
 
   // --- the ears and their knife ---------------------------------------------------------------------------------
@@ -277,6 +278,166 @@
     }
     for (const [n, f] of Object.entries({ "bosch ears": ears, "ear wheel": ear_wheel, die, "small berry": (B) => strawberry(B, 0.36) })) this.model(n, f);
     this.standing = [];
+  };
+
+  // --- the painting itself ------------------------------------------------------------------------------------------
+  // Bosch's own figures, cut out of a photograph of the panels (js/boschart.js, a megabyte: fetched only when a ride
+  // comes near), standing up like a paper theatre's; and the far part of each panel all round as the sky. Until that
+  // file is there, or if it cannot be had, everything above stands in for it.
+  const art = { asked: false, ready: false };
+  X.bosch_art = art;
+  const UNPAINT = `vec3 unpaint(vec3 c) { c = clamp(c, 0.0, 0.93); vec3 a = 2.43 * c - 2.51, b = 0.59 * c - 0.03; return (-b - sqrt(b * b - 0.56 * a * c)) / (2.0 * a) / 1.5; }`;
+  R.unpaint = (c) => c.map((y) => { const a = 2.43 * y - 2.51, b = 0.59 * y - 0.03; return (-b - Math.sqrt(b * b - 0.56 * a * y)) / (2 * a) / 1.5; });
+  const PAINTED_SKY_FS = UNPAINT + `
+    uniform sampler2D u_back; uniform mat4 u_inv; uniform vec3 u_ahead; uniform vec3 u_fog; uniform float u_part;
+    in vec2 v_ndc; out vec4 o;
+    // One panel over and over, every other one in the mirror so that they join: wide, high: what it covers of the sky.
+    vec3 panel(float az, float e, float wide, float high, vec4 where_) {
+      float u = 1.0 - abs(mod(az / wide + 0.5, 2.0) - 1.0), v = 1.0 - e / high;
+      vec3 c = textureLod(u_back, where_.xy + where_.zw * vec2(clamp(u, 0.002, 0.998), clamp(v, 0.004, 0.996)), 0.0).rgb;
+      return c * (v < 0.0 ? max(0.6, 1.0 + v * 0.5) : 1.0);
+    }
+    void main() {
+      vec4 a = u_inv * vec4(v_ndc, -1.0, 1.0), b = u_inv * vec4(v_ndc, 1.0, 1.0);
+      vec3 dir = normalize(b.xyz / b.w - a.xyz / a.w), right = vec3(-u_ahead.z, 0.0, u_ahead.x);
+      float e = atan(dir.y, length(dir.xz)), az = atan(dot(dir, right), dot(dir, u_ahead)), garden = min(u_part, 1.0), hell = max(u_part - 1.0, 0.0);
+      float up = max(e, 0.0); vec3 c = vec3(0.0);
+      if (garden < 1.0) c += panel(az + 0.12, up, 1.0472, 0.555, vec4(0.0, 0.0, 0.5, 0.4452)) * (1.0 - garden);
+      if (garden > 0.0 && hell < 1.0) c += panel(az, up, 1.5708, 0.526, vec4(0.0, 0.4452, 1.0, 0.5548)) * garden * (1.0 - hell);
+      if (hell > 0.0) c += panel(az - 0.1, up, 1.0472, 0.557, vec4(0.5, 0.0, 0.5, 0.4452)) * 1.25 * hell;
+      c = mix(c * 1.06, mix(vec3(0.55, 0.58, 0.5), vec3(0.06, 0.05, 0.05), hell), 0.16);      // (far away: the traffic stands out against it)
+      o = vec4(mix(unpaint(c), u_fog, e < 0.0 ? 1.0 : 0.85 * exp(-e * 70.0)), 1.0);
+    }`;
+  const CUT_VS = `uniform mat4 u_vp; in vec3 a_pos; in vec2 a_uv; in vec4 a_tint; out vec2 v_uv; out vec4 v_tint; out vec3 v_pos;
+    void main() { v_uv = a_uv; v_tint = a_tint; v_pos = a_pos; gl_Position = u_vp * vec4(a_pos, 1.0); }`;
+  const CUT_FS = UNPAINT + `
+    uniform sampler2D u_atlas; uniform vec3 u_eye; uniform vec3 u_fog; uniform float u_fogd;
+    in vec2 v_uv; in vec4 v_tint; in vec3 v_pos; out vec4 o;
+    void main() {
+      vec4 t = texture(u_atlas, v_uv);
+      float a = smoothstep(0.25, 0.7, t.a);
+      if (a < 0.1) discard;
+      vec3 c = t.rgb / t.a * 1.12;
+      if (v_tint.a < 0.99) c = vec3(0.35, 0.62, 0.85) * (0.35 + dot(c, vec3(0.4, 0.5, 0.3)));      // a ghost
+      float f = (1.0 - exp(-length(v_pos - u_eye) * u_fogd)) * 0.55;
+      o = vec4(mix(unpaint(c * v_tint.rgb), u_fog, f), a * v_tint.a);
+    }`;
+  const tex = (gl, im, alpha) => {
+    const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, alpha);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    if (alpha) gl.generateMipmap(gl.TEXTURE_2D);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, alpha ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    return t;
+  };
+  const here = typeof document !== "undefined" && document.currentScript ? document.currentScript.src : "";
+  async function fetch_art() {
+    art.asked = true;
+    try {
+      if (!MR.boschart) await new Promise((ok, no) => { const s = document.createElement("script"); s.src = here.replace("bosch3d.js", "boschart.js"); s.onload = ok; s.onerror = no; document.head.appendChild(s); });
+      const load = async (src) => { const im = new Image(); im.src = src; await im.decode(); return im; };
+      [art.atlas, art.back] = await Promise.all([load(MR.boschart.atlas), load(MR.boschart.back)]);
+      art.at = MR.boschart.at; art.size = MR.boschart.size; MR.boschart = null; art.ready = true;
+    } catch (e) { console.warn("the painting could not be loaded", e); }
+  }
+  R.near_painting = function (g) {
+    if (!art.asked && here && g.stage >= MR.chase.STAGES.findIndex((s) => s.world === "bosch") - 1) fetch_art();
+    if (!art.ready || this.cuts) return;
+    const gl = this.gl;
+    this.painted_sky = shader(gl, QUAD_VS, PAINTED_SKY_FS); this.cut_shader = shader(gl, CUT_VS, CUT_FS);
+    this.atlas_tex = tex(gl, art.atlas, true); this.back_tex = tex(gl, art.back, false);
+    this.cuts = new MR.gl.Batch(gl, this.cut_shader, [["a_pos", 3], ["a_uv", 2], ["a_tint", 4]]);
+  };
+  const draw = R.draw;
+  R.draw = function (g, ...rest) { this.near_painting(g); if (this.cuts) this.cuts.clear(); return draw.call(this, g, ...rest); };
+  const draw_models = R.draw_models;
+  R.draw_models = function () {
+    draw_models.call(this);
+    if (this.world !== "bosch" || !this.cuts || !this.cuts.n) return;
+    const gl = this.gl, u = this.cut_shader.u;
+    gl.useProgram(this.cut_shader.p);
+    gl.uniformMatrix4fv(u.u_vp, false, this.vp_now); gl.uniform3fv(u.u_eye, this.eye); gl.uniform3fv(u.u_fog, this.unpaint([0.4, 0.4, 0.25].map((c, i) => c * (this.day || 0) + [0.11, 0.08, 0.051][i] * (1 - (this.day || 0))))); gl.uniform1f(u.u_fogd, 0.006);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.atlas_tex); gl.uniform1i(u.u_atlas, 0);
+    gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+    this.cuts.draw();
+    gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+    gl.useProgram(this.lit.p);
+  };
+  // One of the figures, upright on p and facing the eye: high in world units; roll: leaning, about its feet.
+  R.cutout = function (name, p, high, { flip = false, roll = 0, ghost = false, shade = 1, squash = 1 } = {}) {
+    const [ax, ay, aw, ah] = art.at[name], [sw, sh] = art.size, d = [p[0] - this.eye[0], 0, p[2] - this.eye[2]], l = Math.hypot(d[0], d[2]) || 1, r = [-d[2] / l, 0, d[0] / l];
+    const w = high * aw / ah / squash, h = high * squash, c = Math.cos(roll), s = Math.sin(roll), u0 = (flip ? ax + aw : ax) / sw, u1 = (flip ? ax : ax + aw) / sw, v0 = ay / sh, v1 = (ay + ah) / sh, tint = [shade, shade, shade, ghost ? 0.6 : 1];
+    const q = (x, y, a, b) => { const X = x * c + y * s, Y = y * c - x * s; return [p[0] + r[0] * X, p[1] + Y, p[2] + r[2] * X, a, b, ...tint]; };
+    const A = q(-w / 2, 0, u0, v1), B = q(w / 2, 0, u1, v1), C = q(w / 2, h, u1, v0), D = q(-w / 2, h, u0, v0);
+    for (const v of [A, B, C, A, C, D]) this.cuts.vertex(...v);
+  };
+  // Who is who: [as high as it may be], no wider than its lane allows.
+  const TALL = { elephant: 2.0, giraffe: 3.1, unicorn: 1.5, boar: 1.2, monkey: 1.4, peacock: 1.7, leopard: 1.6, pig: 1.6, goat: 2.0, deer: 2.0, camel: 2.6, goldfinch: 1.7, strawberry: 1.3, owl: 2.2, bagpipe: 1.9, skull: 1.4, drum: 1.4, lute: 2.5, harp: 2.5, skater: 1.8, nun: 2.1, gurdy: 2.9, hydra: 2.1, pink: 2.3, knight: 1.9, prince: 3.3, treeman: 3.2 };
+  const CARS = [["elephant", "giraffe", "unicorn", "boar", "monkey", "peacock"], ["pig", "goat", "deer", "goldfinch", "strawberry", "pig"], ["bagpipe", "skull", "drum", "lute", "harp", "skater", "nun"]];
+  const CARTS = ["elephant", "camel", "gurdy"], HUNT = { police: ["hydra", "pink", "knight"], federal: ["leopard", "owl", "prince"], rogue: ["treeman", "treeman", "treeman"] };
+  const LEFTWARD = new Set(["unicorn", "boar", "monkey", "leopard", "peacock", "deer", "giraffe", "bagpipe", "nun", "prince"]);      // (which way it looks in the painting)
+  const fit = (name, wide, k = 1) => Math.min(TALL[name] * k, wide * art.at[name][3] / art.at[name][2]);
+  R.build_painted = function (g, v) {
+    const hunts = HUNT[v.kind], cart = v.kind === "truck" && !v.ramp;
+    if (!(cart || hunts || ["car", "ghost", "barrier"].includes(v.kind))) return false;
+    if ((this.range && (v.y < this.range[0] || v.y > this.range[1])) || v.y < -1e8) return true;
+    const t = g.t, part = Math.round(g.bosch_part(v.y)), base = this.P(g, v.x, v.y), F = frame(base, this.forward(g, v.y)), W = v.w * LANE_W;
+    if (v.kind === "barrier") {
+      if (part === 2) return false;
+      this.shadow(add(base, [0, 0.008, 0]), F, W * 1.2, 0.95, 0.6);
+      for (const x of [-1, 0, 1]) this.cutout("strawberry", at(F, x * W * 0.34, 0, 0.1 * x), 0.95, { flip: x > 0 });
+      return true;
+    }
+    this.cast = this.cast || new WeakMap();
+    let c = this.cast.get(v);
+    if (!c) { const list = v.kind === "ghost" ? ["treeman"] : hunts ? [hunts[part]] : cart ? [CARTS[part]] : CARS[part]; this.cast.set(v, (c = { name: list[Math.floor(Math.random() * list.length)], off: Math.random() * 9, right: Math.random() < 0.5 })); }
+    const name = c.name, wide = v.kind === "rogue" || v.kind === "ghost" ? 2.5 : hunts ? 2.0 : cart ? 2.3 : 1.65, high = fit(name, wide, cart ? 1.35 : 1), dizzy = v.wrecked || v.stunned > 0;
+    const across = v.wrecked ? 0 : hunts ? v.vx : (v.to_x - v.x) * 4;
+    if (Math.abs(across) > 0.6) c.right = across > 0;
+    // it hops along, rocking, the way paper figures run
+    const step = (v.y * UNIT) / 1.15 * (v.oncoming ? -1 : 1) + c.off, hop = v.wrecked ? 0 : Math.abs(Math.sin(step)) * 0.16, roll = v.wrecked ? 1.35 * (c.right ? 1 : -1) : dizzy ? 0.3 * Math.sin(t * 9) : 0.085 * Math.sin(step) + Math.max(-0.2, Math.min(0.2, across * 0.06));
+    this.shadow(add(base, [0, 0.008, 0]), F, Math.min(W, high) * 1.05, v.h * UNIT * 0.8, 0.6);
+    const warn = v.state === "warn", lunge = warn || v.state === "lunge";
+    this.cutout(name, add(base, [0, hop + (v.wrecked ? 0.35 : 0), 0]), high * (lunge && hunts ? 1.12 : 1), { flip: c.right === LEFTWARD.has(name), roll, ghost: v.kind === "ghost", squash: v.wrecked ? 1 : 1 + 0.05 * Math.cos(step * 2) });
+    const head = add(base, [0, v.wrecked ? 1.1 : high, 0]);
+    if (v.kind === "ghost") { for (let i = 0; i < 8; i++) this.dot(add(base, [0.7 * Math.sin(i * 2.4 + t * 3), 0.3 + 0.28 * i, 0.4 * Math.cos(i * 1.7 + t * 2)]), [0.4, 0.8, 1.4], 0.25, 0.45); return true; }
+    if (v.wrecked) { this.build_stars(head, t + c.off); return true; }
+    if (!hunts) return true;
+    this.glow_quad(at(F, 0, 0.015, 0), F, 1.9, 2.4, v.kind === "rogue" ? [1.6, 1.3, 0.8] : [1.8, 0.2, 0.08], 0.32);      // (a hunter: a red light goes with it)
+    if (warn && Math.floor(t * 12) % 2) this.dot(add(head, [0, 0.25, 0]), [5, 0.4, 0.2], 1.0, 0.8);
+    this.hunter_signs(g, warn && v.kind !== "rogue" ? Object.create(v, { state: { value: "" } }) : v, F, W, v.h * UNIT);
+    return true;
+  };
+  // What stands along the road: the great things by themselves, woods behind them, small ones close to the road.
+  const GREAT = [[["fountain", 11], ["dragon", 8], ["giraffe", 4.2], ["palm", 6.5], ["elephant", 3.2], ["dragon", 7]],
+                 [["pink tower", 12], ["strawberry", 4], ["blue fountain", 12], ["camel", 4], ["gold tower", 9.5], ["right globe", 12], ["red tower", 9]],
+                 [["treeman", 9], ["harp", 7], ["prince", 7.5], ["gurdy", 8.5], ["ears", 5], ["lute", 7.5], ["bagpipe", 5]]];
+  const SMALL = [["peacock", "boar", "palm", "monkey", "unicorn"], ["goldfinch", "goat", "strawberry", "pig", "deer"], ["skull", "nun", "drum", "skater", "bagpipe"]];
+  R.build_painting = function (g, lo, hi, a, b) {
+    const right = SPAN() + LANES, t = this.time, free = (y, pad) => !g.portals.some((p) => Math.abs(y - p.y) < pad);
+    const put = (name, side, out, y, high, o) => { const x = side < 0 ? -out : right + out, h = moon_hill(side < 0 ? x : x - SPAN(), y), p = this.P(g, x, y, h - 0.06, 0); this.cutout(name, p, high, o); if (high < 5) this.shadow(add(p, [0, 0.09, 0]), frame(p, this.forward(g, y)), high * 0.5, 0.5, 0.4); };
+    for (let k = Math.floor(lo / 19); k * 19 < hi; k++) for (const side of [-1, 1]) {
+      const y = k * 19 + (side > 0 ? 9 : 0), part = Math.round(g.bosch_part(y)), list = GREAT[part], [name, high] = list[(((k * 2 + (side > 0 ? 3 : 0)) % list.length) + list.length) % list.length], c = chance(k, side + 5);
+      if (!free(y, 14)) continue;
+      put(name, side, 2.8 + (high * art.at[name][2] / art.at[name][3]) / 2 / LANE_W + 3.5 * c, y, high * (0.88 + 0.24 * c), { flip: c > 0.5 && name !== "fountain" });
+    }
+    for (let k = Math.floor(lo / 6); k * 6 < hi; k++) for (const side of [-1, 1]) {
+      const y = k * 6 + 2 * chance(k, side + 20), part = Math.round(g.bosch_part(y)), c = chance(k, side + 30);
+      if (part === 2 || !free(y, 12)) continue;
+      put(part ? "hedge" : "wood", side, 13 + 5 * c, y, part ? 4.4 + 1.5 * c : 5 + 2.5 * c, { flip: k % 2 === 0, shade: 0.85 + 0.25 * c });
+    }
+    for (let k = Math.floor(lo / 5); k * 5 < Math.min(hi, g.y + 85); k++) {
+      const y = k * 5 + 2.5 * chance(k, 40), c = chance(k, 41), part = Math.round(g.bosch_part(y)), list = SMALL[part], name = list[((k * 2 + Math.floor(chance(k, 42) * 2)) % list.length + list.length) % list.length];
+      if (c > 0.72 || !free(y, 10) || g.in_tunnel(y, 2)) continue;
+      const bob = 0.04 * Math.sin(t * 1.7 + k);
+      put(name, -1, 1.0 + 4.2 * c, y, Math.min(TALL[name] || 2.4, 2.1) * 0.85, { flip: chance(k, 43) > 0.5, roll: bob });
+      if (c < 0.3) { const p = this.P(g, LANES + 1.1 + 2.0 * c, y + 2, -0.05, 0); this.cutout(name, p, Math.min(TALL[name] || 2, 1.8) * 0.8, { flip: c > 0.15, roll: -bob }); }
+    }
+    // where one panel ends the next begins, between two of its greatest
+    for (const [y, l, r, high] of [[a, "pink tower", "blue fountain", 14], [b, "treeman", "ears", 11]]) if (y > lo && y < hi) for (const [name, side] of [[l, -1], [r, 1]]) {
+      const k = name === "ears" ? high * 0.5 : high, x = k * art.at[name][2] / art.at[name][3] / 2 / LANE_W + 0.7; this.cutout(name, this.P(g, side < 0 ? -x : LANES + x, y, -0.1, 0), k);
+    }
   };
 
   // --- moving them ------------------------------------------------------------------------------------------------
@@ -321,6 +482,7 @@
   const build_thing = R.build_thing;
   R.build_thing = function (g, v) {
     const cart = v.kind === "truck" && !v.ramp;
+    if (this.world === "bosch" && art.ready && this.cuts && this.build_painted(g, v)) return;
     if (this.world !== "bosch" || !(cart || ["car", "police", "federal", "rogue", "ghost", "barrier"].includes(v.kind))) return build_thing.call(this, g, v);
     if ((this.range && (v.y < this.range[0] || v.y > this.range[1])) || v.y < -1e8) return;
     const base = this.P(g, v.x, v.y), fwd = this.forward(g, v.y), L = v.h * UNIT, W = v.w * LANE_W, t = g.t, hell = g.bosch_part(v.y) > 1.5;
@@ -367,12 +529,14 @@
 
   // --- each frame ---------------------------------------------------------------------------------------------------
   R.draw_bosch_sky = function (vp, eye, fog, fogd, t, part) {
-    const gl = this.gl, u = this.bosch_sky.u, f = (this.leg && this.leg.f) || [0, 0, -1];
-    gl.useProgram(this.bosch_sky.p);
+    const painted = art.ready && this.back_tex, sky = painted ? this.painted_sky : this.bosch_sky;
+    const gl = this.gl, u = sky.u, f = (this.leg && this.leg.f) || [0, 0, -1];
+    gl.useProgram(sky.p);
+    if (painted) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.back_tex); gl.uniform1i(u.u_back, 0); }
     gl.uniformMatrix4fv(u.u_inv, false, m4.invert(vp));
     if (u.u_eye) gl.uniform3fv(u.u_eye, eye);
     if (u.u_fogd) gl.uniform1f(u.u_fogd, fogd);
-    gl.uniform3fv(u.u_ahead, f); gl.uniform3fv(u.u_fog, fog); gl.uniform1f(u.u_time, t); gl.uniform1f(u.u_part, part);
+    gl.uniform3fv(u.u_ahead, f); gl.uniform3fv(u.u_fog, fog); if (u.u_time) gl.uniform1f(u.u_time, t); gl.uniform1f(u.u_part, part);
     gl.depthMask(false);
     gl.bindVertexArray(this.skyquad);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -389,10 +553,13 @@
     const [lo, hi] = this.range, t = this.time, was = this.r, N = 11, EVERY = 11, [a, b] = g.bosch_ends();
     for (const o of g.bubbles) if (o.y >= lo && o.y <= hi) { const c = this.P(g, o.x, o.y, 1.0 + 0.08 * Math.sin(t * 2 + o.from)), F = frame(this.P(g, o.x, o.y, 0.02), this.forward(g, o.y)); this.build_bubble(c, 0.85, t + o.from); this.shadow(F.o, F, 1.1, 1.1, 0.35); }
     if (g.floating && this.view !== "first") { const { F } = this.bike_frame(g); this.build_bubble(at(F, 0, 0.5, 0), 1.0, t, Math.min(1, g.air * 4)); }
+    const painted = art.ready && !!this.cuts;
     for (const o of g.ears) {
       if (o.y < lo || o.y > hi) continue;
       const p = this.P(g, o.x, o.y), f = this.forward(g, o.y), r = [-f[2], 0, f[0]], F = frame(p, norm(add(scale(r, o.way >= 0 ? 1 : -1), scale(f, -0.55))), { roll: 0.05 * Math.sin(t * 9) });      // (the blade goes first, and leans to the bike)
-      this.shadow(add(p, [0, 0.01, 0]), F, 0.9, 2.2, 0.7); this.stand(this.model("bosch ears"), F);
+      this.shadow(add(p, [0, 0.01, 0]), F, 0.9, 2.2, 0.7);
+      if (painted) { this.cutout("ears", add(p, [0, 0.08 + 0.1 * Math.abs(Math.sin(t * 6)), 0]), 2.1, { flip: o.way < 0, roll: 0.07 * Math.sin(t * 9) }); continue; }
+      this.stand(this.model("bosch ears"), F);
       for (const s of [-1, 1]) this.stand(this.model("ear wheel"), { ...F, o: at(F, s * 0.4, 0.28, -0.05) }, { k: 0.28, turn: -t * 7, floor: p[1] });
       this.glow_quad(at(F, 0, 0.015, 0.4), F, 1.8, 3.0, [2.2, 0.3, 0.1], 0.35);
       this.dot(at(F, 0, 0.6, 1.0 + 0.6 * Math.sin(t * 5)), [1.6, 1.6, 1.8], 0.25, 0.7);                  // (a gleam along it)
@@ -403,6 +570,7 @@
       const y = k * 7 + 3 * chance(k, side), part = g.bosch_part(y);
       if (g.in_tunnel(y, 2) || g.portals.some((p) => Math.abs(y - p.y) < 12)) continue;
       const c = chance(k, side + 60), out = 1.6 + 3.2 * chance(k, side + 70), x = side < 0 ? -out : LANES + 0.9 + out * 0.35, h = side < 0 ? moon_hill(x, y) : -0.03;
+      if (painted && part < 1.5) continue;
       if (part < 1.5) {
         if (c > 0.55 || side > 0) continue;
         const list = CAST[Math.round(part)], name = list[Math.floor(c / 0.55 * list.length)], way = chance(k, 9) * 6.28 + 0.2 * Math.sin(t * 0.5 + k), F = frame(this.P(g, x, y, h, 0), [Math.sin(way), 0, Math.cos(way)]);
@@ -416,13 +584,14 @@
     }
     // embers in the air of hell; in the garden petals
     const here = g.bosch_part(g.y), f = this.forward(g, g.y), r = [-f[2], 0, f[0]];
-    for (let i = 0; i < 34; i++) {
+    if (painted) this.build_painting(g, lo, hi, a, b);
+    if (!painted || here > 1.2) for (let i = 0; i < 34; i++) {
       const d = 5 + 15 * chance(i, 1), x = ((chance(i, 2) * 22 + t * (0.5 + chance(i, 3))) % 22) - 11, up = here > 1.2, y = up ? (chance(i, 4) * 5 + t * (0.5 + 0.7 * chance(i, 5))) % 5 : 5 - (chance(i, 4) * 5 + t * 0.35) % 5, p = add(this.eye, add(scale(f, d), scale(r, x)));
       this.dot([p[0], y, p[2]], up ? [2.6, 0.8, 0.12] : [1.0, 0.5, 0.6], up ? 0.08 + 0.05 * Math.sin(t * 9 + i) : 0.07, up ? 0.8 : 0.35);
     }
     // where a panel ends: the garden's two towers, hell's two great ears and the knife between them
     for (const [y, hell] of [[a, false], [b, true]]) {
-      if (y < lo || y > hi) continue;
+      if (painted || y < lo || y > hi) continue;
       const F = frame(this.P(g, LANES / 2, y, 0, 0), this.forward(g, y)), half = LANES * LANE_W / 2 + 1.4;
       for (const s of [-1, 1]) {
         if (!hell) this.stand(this.model(s < 0 ? "pink tower" : "blue tower"), { ...F, o: at(F, s * (half + 0.2), 0, 0) }, { k: 1.25, floor: F.o[1] - 2 });

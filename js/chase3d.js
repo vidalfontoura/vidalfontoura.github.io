@@ -225,6 +225,8 @@
     uniform float u_time;
     #define u_time_ u_time
     uniform float u_moon; uniform float u_span; uniform vec2 u_panels;
+    // The colour that, after the picture's last pass by day (gl.js), comes out as c: a painting's own colours stay its own.
+    vec3 unpaint(vec3 c) { c = clamp(c, 0.0, 0.93); vec3 a = 2.43 * c - 2.51, b = 0.59 * c - 0.03; return (-b - sqrt(b * b - 0.56 * a * c)) / (2.0 * a) / 1.5; }
     // Hell's: cracked black rock with fire down in the cracks.
     vec3 scorched(vec2 p, vec2 slope, float dist) {
       slope += (vec2(mnoise(p * 1.7), mnoise(p * 1.7 + 40.0)) - 0.5) * 1.2;
@@ -262,32 +264,39 @@
         bool mars = u_moon > 1.5;
         if (u_moon > 3.5) {                                        // Bosch's three panels, each with its own land
           vec2 q = v_grid * vec2(1.4, 0.9);
-          float mid = smoothstep(-22.0, 22.0, along - u_panels.x), hot = smoothstep(-22.0, 22.0, along - u_panels.y + 8.0 * (mnoise(q * 0.3) - 0.5));
-          c = hot < 1.0 ? mix(meadow(q, slope, dist, 0.0) * mix(vec3(0.85, 0.95, 1.0), vec3(1.5, 1.12, 0.8), mid), mix(vec3(0.2, 0.31, 0.15), vec3(0.42, 0.36, 0.15), mid), 0.42) : vec3(0.0);
-          if (hot > 0.0) c = mix(c, scorched(q, slope, dist), hot);
+          float mid = smoothstep(-22.0, 22.0, along - u_panels.x), hot = smoothstep(-22.0, 22.0, along - u_panels.y + 8.0 * (mnoise(q * 0.3) - 0.5)), near = exp(-dist * 0.03);
+          float broad = mnoise(q * 0.16) * 0.6 + mnoise(q * 0.5 + 9.0) * 0.4, dab = mnoise(q * vec2(5.0, 2.2)) - 0.5 + 0.7 * (mnoise(q * vec2(13.0, 5.0)) - 0.5);
+          float sun = 0.78 + 0.32 * clamp(dot(normalize(vec3(-slope.x, 1.0, -slope.y)), normalize(vec3(-0.5, 0.75, 0.4))), 0.0, 1.0);
+          vec3 grass = mix(vec3(0.25, 0.27, 0.075), mix(vec3(0.53, 0.5, 0.2), vec3(0.58, 0.55, 0.26), mid), smoothstep(0.22, 0.62, broad)) * sun * (1.0 + 0.34 * dab * near);
+          vec2 cell = floor(q * 1.6), at_ = fract(q * 1.6) - 0.5 - 0.6 * (vec2(mh(cell), mh(cell + 7.0)) - 0.5);
+          float bloom = mh(cell + 3.0), dot_ = smoothstep(0.07, 0.045, length(at_)) * step(0.84, bloom) * exp(-dist * 0.06);
+          grass = mix(grass, bloom > 0.96 ? vec3(0.75, 0.3, 0.22) : bloom > 0.9 ? vec3(0.85, 0.82, 0.7) : vec3(0.22, 0.36, 0.55), dot_);
+          vec3 burnt = mix(vec3(0.085, 0.06, 0.045), vec3(0.4, 0.2, 0.085), smoothstep(0.3, 0.75, broad) * (0.25 + 0.75 * near)) * sun * (1.0 + 0.5 * dab * near);
+          c = unpaint(mix(grass, burnt, hot));
         } else if (u_moon > 2.5) c = meadow(v_grid * vec2(1.4, 0.9), slope, dist, u_time);
         else c = mars ? martian(v_grid * vec2(1.4, 0.9), slope, dist) : regolith(v_grid * vec2(1.4, 0.9), slope, dist);
         // the road's light on the dust beside it
         float side = across < 0.0 ? -across : across < u_span ? across - u_lanes : 99.0;
         if (u_moon < 2.5) c += c * (mars ? vec3(1.6, 0.9, 0.5) : vec3(1.3, 3.0, 5.1)) * exp(-side * 0.8);
       } else if (u_moon > 3.5 && v_kind < 0.36) {
-        // Their road: pink stone slabs, then pale sand, then black glass over fire.
-        float mid = smoothstep(-22.0, 22.0, along - u_panels.x), hot = smoothstep(-22.0, 22.0, along - u_panels.y), near = exp(-dist * 0.05);
-        vec2 slab = vec2(across + 0.5 * step(0.5, fract(along * 0.25)), along * 0.5), j = abs(fract(slab) - 0.5);
-        c = mix(vec3(0.46, 0.31, 0.29), vec3(0.47, 0.4, 0.28), mid) * (0.85 + 0.2 * mh(floor(slab)) * near + 0.16 * mnoise(v_grid * vec2(9.0, 6.0)) * near);
-        c *= 1.0 - 0.3 * smoothstep(0.475, 0.49, max(j.x, j.y)) * near;
-        float crack = abs(mnoise(v_grid * vec2(0.9, 0.6) + 5.0) - 0.5) + 0.3 * abs(mnoise(v_grid * vec2(3.0, 2.0)) - 0.5);
-        vec3 glassy = vec3(0.016, 0.012, 0.014) * (0.7 + 0.6 * mnoise(v_grid * vec2(3.0, 2.0))) + vec3(0.75, 0.16, 0.02) * smoothstep(0.03 + dist * 0.0005, 0.0, crack) * exp(-dist * 0.025);
-        c = mix(c, glassy, hot);
-        float in_ = across < u_lanes * 0.5 ? across + 0.3 : u_lanes + 0.3 - across, dash = step(0.5, fract(along / 2.6));
-        if (in_ < 0.34) c = mix(mix(vec3(0.16, 0.34, 0.62), vec3(0.85, 0.3, 0.36), mid) * (0.8 + 0.3 * step(0.5, fract(along / 1.4))), vec3(2.3, 0.55, 0.08) * (0.7 + 0.3 * sin(along * 1.7 + u_time * 5.0)), hot);
+        // Their road: a pale earth path through the first two panels, then hell's frozen lake, scratched by skates.
+        float mid = smoothstep(-22.0, 22.0, along - u_panels.x), hot = smoothstep(-22.0, 22.0, along - u_panels.y), near = exp(-dist * 0.045);
+        float worn = mnoise(vec2(across * 2.2, along * 0.22)), dab = mnoise(v_grid * vec2(8.0, 3.0)) - 0.5 + 0.6 * (mnoise(v_grid * vec2(21.0, 9.0)) - 0.5);
+        c = mix(vec3(0.6, 0.5, 0.33), vec3(0.66, 0.5, 0.4), mid) * (0.82 + 0.28 * worn) * (1.0 + 0.3 * dab * near);
+        c = mix(c, c * vec3(0.62, 0.55, 0.45), smoothstep(0.03, 0.0, abs(mnoise(v_grid * vec2(1.3, 0.8)) - 0.5)) * 0.5 * near);
+        float skate = smoothstep(0.016, 0.0, abs(mnoise(v_grid * vec2(0.9, 0.16) + 4.0) - 0.5)) + smoothstep(0.012, 0.0, abs(mnoise(v_grid * vec2(1.4, 0.22) + 31.0) - 0.47));
+        vec3 ice = vec3(0.15, 0.165, 0.175) * (0.75 + 0.5 * mnoise(v_grid * vec2(0.8, 0.4))) * (1.0 + 0.25 * dab * near) + vec3(0.2, 0.21, 0.21) * min(skate, 1.0) * near;
+        c = mix(c, ice, hot);
+        float in_ = across < u_lanes * 0.5 ? across + 0.3 : u_lanes + 0.3 - across, dash = step(0.5, fract(along / 2.6)), rough_ = 0.3 + 0.09 * (mnoise(v_grid * vec2(2.0, 1.7)) - 0.5);
+        if (in_ < rough_) c = mix(mix(vec3(0.3, 0.31, 0.1), vec3(0.62, 0.3, 0.3), mid) * (0.9 + 0.4 * dab), vec3(0.62, 0.27, 0.07) * (0.85 + 0.5 * dab), hot);
         for (int i = 1; i < 8; i++) {
           float x = float(i);
           if (x >= u_lanes) break;
-          float l = smoothstep(0.04, 0.025, abs(across - x));
+          float l = smoothstep(0.045, 0.028, abs(across - x + 0.02 * (mnoise(vec2(along * 1.5, x)) - 0.5))) * (0.8 + 0.5 * dab);
           bool two = abs(x - (v_kind > 0.15 ? u_oncoming_b : v_kind > 0.05 ? u_oncoming_c : u_oncoming)) < 0.01;
-          c = mix(c, two ? mix(vec3(0.75, 0.42, 0.02), vec3(2.0, 1.1, 0.2), hot) : mix(vec3(0.95, 0.93, 0.88), vec3(1.3, 0.75, 0.5), hot), l * (two ? 1.0 : dash * 0.9));
+          c = mix(c, two ? vec3(0.72, 0.2, 0.12) : vec3(0.93, 0.9, 0.8), clamp(l, 0.0, 1.0) * (two ? 1.0 : dash * 0.9));
         }
+        c = unpaint(c);
       } else if (u_moon > 2.5 && v_kind < 0.36) {
         // The ponies' road: smooth and pale in the sun, a rainbow along each edge.
         c = vec3(0.3, 0.29, 0.34) * (0.9 + 0.16 * mnoise(v_grid * vec2(9.0, 6.0)) * exp(-dist * 0.05) + 0.08 * mnoise(v_grid * 0.4));
@@ -994,8 +1003,8 @@
       const down = this.indoors ? 1 : 0;
       this.deep = this.deep == null || !(dt > 0) ? this.deep ?? down : this.deep + (down - this.deep) * (1 - Math.exp(-dt * 2.5));
       const dusk = (a, b) => a + (b - a) * Math.max(0, part - 1);
-      const fog = bosch ? [dusk(0.5, 0.075), dusk(0.62, 0.02), dusk(0.62, 0.012)] : ponies ? [0.28, 0.52, 0.82] : mars ? [0.15 + 0.07 * storm, 0.06 + 0.035 * storm, 0.032 + 0.014 * storm] : moon ? [0.003, 0.005, 0.011] : [0.16, 0.03, 0.17].map((c, i) => c + ([0.01, 0.035, 0.05][i] - c) * this.deep);
-      const fogd = bosch ? dusk(0.0048, 0.0095) : ponies ? 0.0042 : mars ? 0.0075 + 0.042 * storm : moon ? 0.0065 : 0.0055 + 0.006 * this.deep;
+      const fog = bosch ? this.unpaint(part < 1 ? [0.444 - 0.06 * part, 0.421 + 0.02 * part, 0.184 + 0.12 * part] : [dusk(0.384, 0.111), dusk(0.441, 0.08), dusk(0.304, 0.051)]) : ponies ? [0.28, 0.52, 0.82] : mars ? [0.15 + 0.07 * storm, 0.06 + 0.035 * storm, 0.032 + 0.014 * storm] : moon ? [0.003, 0.005, 0.011] : [0.16, 0.03, 0.17].map((c, i) => c + ([0.01, 0.035, 0.05][i] - c) * this.deep);
+      const fogd = bosch ? dusk(0.0042, 0.0075) : ponies ? 0.0042 : mars ? 0.0075 + 0.042 * storm : moon ? 0.0065 : 0.0055 + 0.006 * this.deep;
       this.post.begin();
       gl.clearColor(0, 0, 0, 1);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -1006,6 +1015,7 @@
 
       const sun = [0, 0.13, -1];                               // (fixed in the world: the north is the sunset)
       const draw_sky = (vp, eye) => {
+      this.vp_now = vp;
       if (bosch && this.draw_bosch_sky) this.draw_bosch_sky(vp, eye, fog, fogd, t, part);
       else if (ponies && this.draw_pony_sky) this.draw_pony_sky(vp, eye, fog, fogd, t);
       else if (mars && this.draw_mars_sky) this.draw_mars_sky(vp, eye, fog, fogd, t, storm);
@@ -1060,7 +1070,7 @@
       gl.uniform1f(this.lit.u.u_fogd, fogd);
       gl.uniform3fv(this.lit.u.u_sun, norm(sun));
       const bf = this.bike_frame(g), same = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
-      gl.uniform3fv(this.lit.u.u_lamp, at(bf.F, 0, 0.5, 0.5)); gl.uniform3fv(this.lit.u.u_lampd, bf.F.f); gl.uniform1f(this.lit.u.u_deep, bosch ? 0 : mars ? 0.4 : moon ? 1 : this.deep);
+      gl.uniform3fv(this.lit.u.u_lamp, at(bf.F, 0, 0.5, 0.5)); gl.uniform3fv(this.lit.u.u_lampd, bf.F.f); gl.uniform1f(this.lit.u.u_deep, bosch ? 1 - day : mars ? 0.4 : moon ? 1 : this.deep);
       gl.uniform1f(this.lit.u.u_day, day);
       const plain = () => { gl.uniformMatrix4fv(this.lit.u.u_m, false, same); gl.uniform1f(this.lit.u.u_on, 1); gl.uniform1f(this.lit.u.u_floor, -1e4); };
       plain();
@@ -1091,12 +1101,12 @@
       gl.uniform1i(this.dots.u.u_glyphs, 0);
       this.points.draw();
       gl.depthMask(true);
-      if (first && this.look_back) this.look_back(bf.F, draw_sky, { fogd, day, deep: bosch ? 0 : mars ? 0.4 : moon ? 1 : this.deep });
+      if (first && this.look_back) this.look_back(bf.F, draw_sky, { fogd, day, deep: bosch ? 1 - day : mars ? 0.4 : moon ? 1 : this.deep });
 
       // A flash for each new big explosion.
       for (const b of g.blasts) if (!this.seen_blasts.has(b)) { this.seen_blasts.add(b); this.flash = Math.max(this.flash, 0.12 * b[3]); }
       if (!paused) this.flash = Math.max(0, this.flash - dt * 0.6);
-      this.post.end({ slow, day, time: t, flash: this.flash, hurt: g.hurt > 0 && g.state === "ride" ? Math.min(1, g.hurt) * 0.35 : 0 });
+      this.post.end({ slow, day: bosch ? 1 : day, time: t, flash: this.flash, hurt: g.hurt > 0 && g.state === "ride" ? Math.min(1, g.hurt) * 0.35 : 0 });
       if (this.check_at && t > this.check_at) {
         this.check_at = null;
         const most = this.post.glowing();
@@ -1425,7 +1435,9 @@
     build_bridge(g, y0, y1) {
       const B = this.B, span = SPAN();
       this.r = 0;
-      const rail = [0.2, 1.6, 2.0], deck = [0.07, 0.08, 0.1];
+      // (through the painting: pink stone and dull gold, like its towers; in hell burnt black)
+      const bosch = this.world === "bosch", hell = bosch && g.bosch_part((y0 + y1) / 2) > 1.4;
+      const rail = hell ? [0.5, 0.16, 0.03] : bosch ? [0.34, 0.2, 0.04] : [0.2, 1.6, 2.0], deck = hell ? [0.035, 0.008, 0.004] : bosch ? [0.42, 0.24, 0.22] : [0.07, 0.08, 0.1], post = hell ? [0.07, 0.045, 0.035] : bosch ? [0.5, 0.29, 0.27] : [0.14, 0.15, 0.18];
       for (let y = Math.floor(y0 / 2) * 2; y < y1; y += 2) {
         if (this.indoors && g.under_at(y)) continue;
         const Lg = this.legz || this.leg, slope = Lg ? Math.atan2(this.lift(Lg, y + 2) - this.lift(Lg, y), 2 * UNIT) : 0;
@@ -1434,14 +1446,14 @@
         B.box(F, 0, BRIDGE_H - 0.22, 0, LANES * LANE_W + 0.9, 0.42, len, deck);
         for (const sd of [-1, 1]) {
           B.box(F, sd * (LANES * LANE_W / 2 + 0.42), BRIDGE_H + 0.22, 0, 0.06, 0.06, len, ZERO, rail);
-          B.box(F, sd * (LANES * LANE_W / 2 + 0.42), BRIDGE_H + 0.05, 0, 0.12, 0.3, len, [0.1, 0.12, 0.14]);
+          B.box(F, sd * (LANES * LANE_W / 2 + 0.42), BRIDGE_H + 0.05, 0, 0.12, 0.3, len, bosch ? deck : [0.1, 0.12, 0.14]);
         }
         const H = frame(this.P(g, LANES + 0.15, y + 1), this.forward(g, y + 1), { pitch: slope });
         B.box(H, 0, 0.18, 0, 0.05, 0.05, len, ZERO, scale(rail, 0.7));
         if (y % 12 === 0) {                                    // pillars, standing in the river
           for (const sd of [-1, 1]) {
             B.gloss = 0.3;
-            B.box(F, sd * LANES * LANE_W * 0.32, BRIDGE_H / 2 - 0.4, 0, 0.55, BRIDGE_H + 0.4, 0.55, [0.14, 0.15, 0.18]);
+            B.box(F, sd * LANES * LANE_W * 0.32, BRIDGE_H / 2 - 0.4, 0, 0.55, BRIDGE_H + 0.4, 0.55, post);
             B.gloss = 0;
             B.box(F, sd * LANES * LANE_W * 0.32, BRIDGE_H * 0.55, 0, 0.57, 0.04, 0.57, ZERO, scale(rail, 0.8));
           }

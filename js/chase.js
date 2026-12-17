@@ -157,9 +157,15 @@
     { name: "Ponyland", world: "ponies", bends: 1.0, length: 1300, traffic: 9, police: 3, federal: 1, rogue: true, every: 6.0,
       oncoming: 1, trucks: 0.2, obstacles: [48, 78], walls: true, blurb: "Ponies! Ride under a rainbow to get a heart back.",
       rainbows: 260 },
-    { name: "The Garden of Delights", world: "bosch", bends: 1.0, length: 1500, traffic: 8, police: 3, federal: 1, rogue: true, every: 6.5,
-      oncoming: 1, trucks: 0.15, obstacles: [54, 86], walls: true, blurb: "Paradise first, then the garden, then hell. Bubbles carry you; mind the knife!",
-      bubbles: [5.0, 9.0], ears: [4.5, 8.0] },
+    { name: "Paradise", world: "bosch", panel: 0, bends: 0.9, length: 1000, traffic: 8, police: 2, federal: 1, rogue: true, every: 7.0,
+      oncoming: 1, trucks: 0.15, obstacles: [56, 90], walls: true, blurb: "Inside Bosch's painting. Ride into a bubble: it carries you.",
+      bubbles: [5.0, 9.0] },
+    { name: "The Garden of Delights", world: "bosch", panel: 1, bends: 1.0, length: 1100, traffic: 8, police: 3, federal: 1, rogue: true, every: 6.5,
+      oncoming: 1, trucks: 0.15, obstacles: [54, 86], walls: true, blurb: "Everybody is out riding today.",
+      bubbles: [5.0, 9.0] },
+    { name: "Hell", world: "bosch", panel: 2, bends: 1.1, length: 1200, traffic: 8, police: 3, federal: 2, rogue: true, every: 6.0,
+      oncoming: 1, trucks: 0.15, obstacles: [52, 84], walls: true, blurb: "Mind the knife between the ears!",
+      ears: [4.5, 8.0] },
   ];
 
   // Other worlds: through a portal across the road, which opens as the bike gets near; jumps last longer
@@ -169,7 +175,7 @@
   // Mars's predators: one at a time, from the front, all but unseen until they are near (seen); they follow
   // the bike across the road until they leap (locks: from how far), and then no more.
   const PREDATOR = { speed: [8, 10], from: 78, seen: 32, locks: 13 };
-  // Bosch's painting, its three panels one after the other along the stage: in the first two there are bubbles
+  // Bosch's painting, its three panels one after the other, a stage each (panel): in the first two there are bubbles
   // that carry the bike (floats: its seconds in the air), in hell a pair of ears with a knife that sweeps the road.
   const BOSCH = { parts: ["PARADISE", "THE GARDEN", "HELL"], blend: 22, floats: 1.7, bubble: [0.75, 0.8], ears: [0.75, 0.7] };
   const world_of = (stage) => STAGES[stage].world || "earth";
@@ -321,7 +327,7 @@
       this.meteors = []; this.next_meteor = 5.0; this.portal_seen = false;      // meteors on their way down: { x, y, t: seconds left }
       this.devils = []; this.next_devil = 4.0; this.next_predator = 8.0;        // dust devils: { x, y, t, from: its own beginning }
       this.rainbows = []; this.next_rainbow = null; this.next_neigh = 2;      // where the rainbows stand: { y, past }
-      this.bubbles = []; this.next_bubble = 5.0; this.ears = []; this.next_ears = 2.0; this.floating = false; this.part = 0;      // Bosch's: { x, y, t, from }
+      this.bubbles = []; this.next_bubble = 5.0; this.ears = []; this.next_ears = 2.0; this.floating = false; this.part = this.spec.panel || 0;      // Bosch's: { x, y, t, from }
       this.storm = 0; this.storm_for = 0; this.next_storm = 9.0;      // how thick the sand is in the air: 0 .. 1
       // tunnels along the road: [where one starts, where it ends]
       this.tunnels = [];
@@ -334,7 +340,7 @@
       this.tunnels = this.tunnels.filter(([a, b]) => !this.unders.some((u) => b > u.a - 70 && a < u.b + 70) && !this.portals.some((p) => b > p.y - 70 && a < p.y + 110));
       // (nor where one of Bosch's panels ends: there is something to see)
       const gates = [];
-      for (let s = stage || 0, y = 0; s < STAGES.length; y += STAGES[s++].length) if (STAGES[s].world === "bosch") gates.push(y + STAGES[s].length / 3, y + STAGES[s].length * 2 / 3);
+      for (let s = stage || 0, y = 0; s < STAGES.length; y += STAGES[s++].length) if (STAGES[s].world === "bosch") gates.push(y);
       this.tunnels = this.tunnels.filter(([a, b]) => !gates.some((y) => b > y - 60 && a < y + 25));
       this.inside = false;
       this.stage_banner = 0;      // seconds the next stage's title still shows (riding on into it)
@@ -1314,7 +1320,9 @@
     // (Mars has aliens for police)
     name_of(kind) { return (({ mars: { police: "ALIEN", federal: "ALIEN BRUTE" },
                                 ponies: { police: "PONY POLICE", federal: "DARK UNICORN", rogue: "THE WHITE UNICORN" },
-                                bosch: { police: "BIRD GUARD", federal: "THE HARE", rogue: "THE TREE MAN" } })[this.world_at(this.y)] || {})[kind] || HUNTER[kind].name; }
+                                bosch: [{ police: "THREE-HEADED BIRD", federal: "THE BEAST", rogue: "THE TREE MAN" },
+                                        { police: "THE HOWLER", federal: "THE OWL", rogue: "THE TREE MAN" },
+                                        { police: "DEMON KNIGHT", federal: "THE PRINCE OF HELL", rogue: "THE TREE MAN" }][Math.round(this.bosch_part(this.y))] })[this.world_at(this.y)] || {})[kind] || HUNTER[kind].name; }
     // How much longer a jump of so many seconds lasts here (not in the glass tunnels: there is a roof).
     low_gravity(air) {
       const more = { moon: MOON.jump, mars: MARS.jump }[this.world_at(this.y)] || 1, lands = this.y + this.dir * this.speed * air * more;
@@ -1369,7 +1377,11 @@
       if (near) this.events.push(["whistle", near.x, "neigh"]);
     }
     // Where in the painting y is: 0 paradise, 1 the garden, 2 hell, and in between where one becomes the next.
-    bosch_ends() { return [this.y0 + this.spec.length / 3, this.y0 + this.spec.length * 2 / 3]; }
+    // (a ride that began in a panel has nothing of the one before it)
+    bosch_ends() {
+      const p = this.spec.panel || 0, next = this.y0 + this.spec.length, here = this.y0 > 0 ? this.y0 : -1e6, garden = STAGES.find((s) => s.panel === 1).length;
+      return [[next, next + garden], [here, next], [here - garden, here]][p];
+    }
     bosch_part(y) {
       if (this.spec.world !== "bosch") return 0;
       const s = (at) => { const t = Math.max(0, Math.min(1, (y - at) / BOSCH.blend / 2 + 0.5)); return t * t * (3 - 2 * t); };
@@ -1384,7 +1396,6 @@
       if (part > this.part) {
         this.part = part;
         this.events.push(["gong", this.x, part === 2 ? "hell" : "choir"]);
-        this.say(part === 2 ? "HELL!" : "THE GARDEN OF EARTHLY DELIGHTS", { seconds: 2.2 });
       }
       const free = this.air <= 0 && !this.top && !this.cross && !this.lifting && this.turning <= 0 && this.state === "ride";
       const meets = (o, [w, l]) => Math.abs(o.x - this.x) < w && Math.abs(o.y - this.y) < l;
@@ -1408,14 +1419,14 @@
       this.next_bubble -= dt;
       if (this.next_bubble <= 0) {
         const y = this.y + r.uniform(48, 62);
-        if (this.in_tunnel(y, 14) || y > hell) this.next_bubble = 1;
+        if (!this.spec.bubbles || this.in_tunnel(y, 14) || y > hell) this.next_bubble = 1;
         else {
           this.next_bubble = r.uniform(...this.spec.bubbles);
           const x0 = r.randrange(LANES) + 0.5;
           this.bubbles.push({ x: x0, x0: Math.max(0.9, Math.min(LANES - 0.9, x0)), y, t: 0, from: r.uniform(0, 2 * Math.PI) });
         }
       }
-      if (part < 2) return;
+      if (!this.spec.ears) return;
       this.next_ears -= dt;
       if (this.next_ears > 0) return;
       const y = this.y + r.uniform(52, 72);
@@ -1607,7 +1618,7 @@
         this.messages = this.messages.filter(([t]) => !t.includes("PORTAL"));
         this.next_meteor = 5.0; this.next_devil = 4.0; this.next_storm = 9.0; this.next_predator = 8.0;
         this.meteors = []; this.next_rainbow = null;
-        this.bubbles = []; this.next_bubble = 5.0; this.ears = []; this.next_ears = 2.0; this.part = 0;
+        this.bubbles = []; this.next_bubble = 5.0; this.ears = []; this.next_ears = 2.0; this.part = this.spec.panel || 0;
         this.events.push(["shimmer", this.x, "through"]);
       }
       this.earn(1000);

@@ -54,6 +54,10 @@
     #scores td { padding: 0 .6em; white-space: pre; }
     #scores td:nth-child(1), #scores td:nth-child(4) { text-align: right; }
     #scores tr.me { color: #ffd35c; background: rgba(255,211,92,.12); }
+    #today { position: fixed; left: 12px; top: 158px; font: bold 12px/1.55 Menlo, Consolas, monospace; color: #d6ffe6; background: rgba(5,20,16,.6); border: 1.5px solid rgba(125,255,178,.55); border-radius: .6em; padding: .5em .9em; text-align: left; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+    #today[hidden] { display: none; }
+    #today b { display: block; color: #ffd35c; }
+    #today td { padding: 0 .7em 0 0; white-space: pre; } #today td:last-child { padding: 0; text-align: right; } #today table { border-collapse: collapse; } #today tr.me { color: #ffd35c; }
     #scores-open { position: fixed; right: 12px; top: 158px; font: bold 12px Menlo, Consolas, monospace; padding: .7em 1em; }
     #to-fight { position: fixed; right: 12px; top: 204px; font: bold 12px Menlo, Consolas, monospace; padding: .7em 1em; text-decoration: none; color: #ffd0e4; background: rgba(24,4,16,.6); border: 1.5px solid rgba(255,90,165,.75); border-radius: .6em; }
     #to-fight:hover, #to-fight:focus-visible { color: #fff; box-shadow: 0 0 16px rgba(255,90,165,.7); }`;
@@ -68,7 +72,21 @@
   const fight = document.createElement("a");                     // (the other game: fight.html)
   fight.id = "to-fight"; fight.href = "fight.html"; fight.textContent = "THE FIGHT"; fight.hidden = true;
   fight.addEventListener("click", () => { try { if (window.umami) window.umami.track("to the fight"); } catch (e) { /* (only stats) */ } });
-  document.body.append(opener, fight, panel);
+  const today = button("", "", () => open_board(window.app.difficulty, "day"));      // (the best of the day, there to see before a ride)
+  today.id = "today"; today.hidden = true;
+  document.body.append(opener, fight, today, panel);
+  let today_of = null, today_at = -1e9;
+  function tell_today() {
+    const d = window.app.difficulty, now = performance.now();
+    if (today_of === d && now - today_at < 120e3) return;
+    if (today_of !== d) today.replaceChildren();
+    today_of = d; today_at = now;
+    ask(`/board?difficulty=${d}&period=day&player=${player}`).then(({ rows }) => {
+      if (today_of !== d) return;
+      const table = el("table"); table.append(...rows.slice(0, 5).map((r) => el("tr", r.me ? "me" : "", ...[`${r.rank}`, r.initials, r.score.toLocaleString("en")].map((x) => el("td", "", x)))));
+      today.replaceChildren(el("b", "", `TODAY'S BEST (${d.toUpperCase()})`), rows.length ? table : "Nobody yet. Be the first!");
+    }).catch(() => { /* (no answer: nothing to show) */ });
+  }
 
   let keys = null, opened = 0, was_paused = null;
   const over = () => ["wipeout", "delivered"].includes(window.app.game.state);
@@ -130,7 +148,7 @@
       busy = true; bad.textContent = "saving ...";
       try {
         await ask(`/rides/${ride}/name`, { initials: name.join("") });
-        keep("mlo.initials", name.join(""));
+        keep("mlo.initials", name.join("")); saved_one();
         if (result) result.by = name.join("");
         stat("score saved", { score, difficulty, rank_today: ranks.day, rank_all_time: ranks.all });
         open_board(difficulty, ranks.day <= 20 ? "day" : "all");
@@ -182,6 +200,7 @@
 
   // --- watching the rides ---------------------------------------------------------------
   let ride = null, last = performance.now();
+  const saved_one = () => { today_at = -1e9; };
   setInterval(() => {
     const now = performance.now(), dt = Math.min(1, (now - last) / 1000), app = window.app;
     last = now;
@@ -189,6 +208,9 @@
     const g = app.game;
     const hide = !(panel.hidden && !app.held && (over() || g.carried));
     if (opener.hidden !== hide) fight.hidden = opener.hidden = hide;
+    if (!hide && !over()) tell_today();
+    const none = hide || over() || !today.childNodes.length;
+    if (today.hidden !== none) today.hidden = none;
     if (ride && ride.game !== g) ride = null;
     if (!ride && g.state === "ride" && !g.carried && !app.from) {        // (practice from a later stage does not count)
       ride = { game: g, seconds: 0, id: ask("/rides", { difficulty: g.difficulty, device: app.touch && app.touch.on ? "touch" : "keyboard", version: VERSION }).then((b) => b.ride).catch(() => null) };
